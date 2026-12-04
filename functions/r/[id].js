@@ -327,7 +327,7 @@ aside{grid-area:side}
 
 <script src="/static/qrcode.min.js"></script>
 <script>
-var RESOURCE_LINK = ${jsonForScript(row.link || '')};
+var RESOURCE_LINK = ${status.available ? jsonForScript(row.link || '') : "''"};
 var RESOURCE_TITLE = ${jsonForScript(row.title || '')};
 
 function isMobileOrTablet() {
