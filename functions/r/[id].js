@@ -137,7 +137,7 @@ export async function onRequestGet(context) {
     : '<div class="empty-rel">暂无相关推荐，去搜索更多资源。</div>';
 
   const getHtml = status.available
-    ? `<a id="getBtn" class="get-btn" href="${esc(row.link)}" rel="nofollow noopener" onclick="return handleGet(event)">获取网盘资源</a>` +
+    ? `<button id="getBtn" class="get-btn" type="button" onclick="handleGet(event)">获取网盘资源</button>` +
       `<p class="get-tip">电脑端会弹出二维码；手机/平板点击后直接打开</p>` +
       `<p class="get-msg" id="getMsg"></p>`
     : `<div class="maintenance-card"><b>资源维护中</b><p>${esc(status.message)}</p></div>` +
@@ -206,7 +206,7 @@ aside{grid-area:side}
 .get-card{position:sticky;top:72px;background:#fff;border-radius:12px;padding:20px;box-shadow:0 4px 18px rgba(31,45,61,.1);text-align:center}
 .get-card h2{font-size:17px;color:#1f2d3d;margin-bottom:6px}
 .get-sub{font-size:12px;color:#94a3b8;line-height:1.7;margin-bottom:16px}
-.get-btn{display:block;width:100%;padding:13px 16px;border-radius:8px;background:#2563eb;color:#fff;font-size:15px;font-weight:600;transition:background .2s}
+.get-btn{display:block;width:100%;padding:13px 16px;border:none;border-radius:8px;background:#2563eb;color:#fff;font-size:15px;font-weight:600;cursor:pointer;font-family:inherit;transition:background .2s}
 .get-btn:hover{background:#1d4ed8}
 .get-tip{font-size:12px;color:#94a3b8;line-height:1.7;margin-top:10px}
 .get-msg{font-size:12px;color:#dc2626;line-height:1.6;margin-top:8px;min-height:18px}
