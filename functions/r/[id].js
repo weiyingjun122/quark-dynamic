@@ -138,7 +138,8 @@ export async function onRequestGet(context) {
 
   const getHtml = status.available
     ? `<a id="getBtn" class="get-btn" href="${esc(row.link)}" rel="nofollow noopener" onclick="return handleGet(event)">获取网盘资源</a>` +
-      `<p class="get-tip">电脑端会弹出二维码；手机/平板点击后直接打开</p>`
+      `<p class="get-tip">电脑端会弹出二维码；手机/平板点击后直接打开</p>` +
+      `<p class="get-msg" id="getMsg"></p>`
     : `<div class="maintenance-card"><b>资源维护中</b><p>${esc(status.message)}</p></div>` +
       `<p class="get-tip">维护期间暂不提供获取入口，恢复后会第一时间开放。</p>`;
 
@@ -208,6 +209,7 @@ aside{grid-area:side}
 .get-btn{display:block;width:100%;padding:13px 16px;border-radius:8px;background:#2563eb;color:#fff;font-size:15px;font-weight:600;transition:background .2s}
 .get-btn:hover{background:#1d4ed8}
 .get-tip{font-size:12px;color:#94a3b8;line-height:1.7;margin-top:10px}
+.get-msg{font-size:12px;color:#dc2626;line-height:1.6;margin-top:8px;min-height:18px}
 .maintenance-card{background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;padding:14px;color:#9a3412;font-size:13px;line-height:1.7}
 .maintenance-card b{display:block;margin-bottom:4px}
 .faq-item{padding:12px 0;border-bottom:1px dashed #eef2f7}
@@ -327,8 +329,10 @@ aside{grid-area:side}
 
 <script src="/static/qrcode.min.js"></script>
 <script>
+var RESOURCE_ID = ${Number(row.id)};
 var RESOURCE_LINK = ${status.available ? jsonForScript(row.link || '') : "''"};
 var RESOURCE_TITLE = ${jsonForScript(row.title || '')};
+var getBusy = false;
 
 function isMobileOrTablet() {
   var ua = navigator.userAgent || '';
@@ -337,10 +341,57 @@ function isMobileOrTablet() {
   return false;
 }
 
+function showGetError(text) {
+  var el = document.getElementById('getMsg');
+  if (el) el.textContent = text || '';
+}
+
 function handleGet(e) {
-  if (isMobileOrTablet()) return true;
-  e.preventDefault();
-  showQr();
+  if (e) e.preventDefault();
+  if (getBusy) return false;
+  if (!RESOURCE_LINK) {
+    showGetError('资源链接为空，请稍后重试');
+    return false;
+  }
+
+  getBusy = true;
+  showGetError('');
+
+  var headers = { 'Content-Type': 'application/json' };
+  try {
+    var token = localStorage.getItem('user_auth_token');
+    if (token) headers['Authorization'] = 'Bearer ' + token;
+  } catch (err) {}
+
+  fetch('/api/resources/view', {
+    method: 'POST',
+    headers: headers,
+    body: JSON.stringify({ id: RESOURCE_ID })
+  }).then(function(r) {
+    if (r.status === 429) {
+      return r.json().then(function(data) {
+        showGetError((data && data.message) || '今日使用次数已用完，请登录获取更多次数');
+        return null;
+      });
+    }
+    return r.json();
+  }).then(function(data) {
+    getBusy = false;
+    if (!data) return;
+    if (data.success === false) {
+      showGetError(data.message || data.error || '获取失败，请稍后重试');
+      return;
+    }
+    if (isMobileOrTablet()) {
+      window.location.href = RESOURCE_LINK;
+    } else {
+      showQr();
+    }
+  }).catch(function() {
+    getBusy = false;
+    showGetError('次数校验失败，请稍后重试');
+  });
+
   return false;
 }
 
