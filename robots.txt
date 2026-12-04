@@ -16,3 +16,5 @@ Allow: /
 
 # Sitemap
 Sitemap: https://www.weiyingjun.top/sitemap.xml
+# 资源详情页 sitemap：设置 resources.indexable=1 后取消下一行注释
+# Sitemap: https://www.weiyingjun.top/sitemap-resources.xml

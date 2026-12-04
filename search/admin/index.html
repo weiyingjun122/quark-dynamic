@@ -98,6 +98,11 @@ body{font-family:"Microsoft YaHei",-apple-system,Arial,sans-serif;background:#f5
     </div>
   </div>
   <div class="container">
+    <div id="resourceStatusPanel" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px;margin-bottom:14px;background:#fff;border:1px solid #e2e8f0;border-radius:10px;font-size:13px;color:#475569">
+      <span>资源获取入口：<b id="resStatusText">加载中...</b></span>
+      <input id="resMaintenanceMessage" placeholder="维护提示文案" maxlength="200" style="flex:1;min-width:220px;padding:7px 10px;border:1px solid #e2e8f0;border-radius:7px;font-size:13px">
+      <button class="btn" style="background:#2563eb;color:#fff" onclick="toggleResourceStatus()">切换状态</button>
+    </div>
     <div class="toolbar">
       <div class="tab active" data-status="pending" onclick="switchTab(this)">待审核 <span class="count" id="tabPending">0</span></div>
       <div class="tab" data-status="approved" onclick="switchTab(this)">已通过 <span class="count" id="tabApproved">0</span></div>
@@ -150,6 +155,7 @@ function doLogin() {
   localStorage.setItem(TOKEN_KEY, t);
   document.getElementById('loginView').style.display = 'none';
   document.getElementById('mainView').style.display = '';
+  loadResourceStatus();
   loadList('pending');
 }
 
@@ -160,7 +166,42 @@ function doLogout() {
   document.getElementById('mainView').style.display = 'none';
 }
 
+function loadResourceStatus() {
+  fetch('/api/resources/admin?list=config', {
+    headers: { 'Authorization': 'Bearer ' + adminToken }
+  }).then(function(r) { return r.json(); }).then(function(d) {
+    if (!d.success) return;
+    resourceStatusAvailable = d.available === true;
+    var el = document.getElementById('resStatusText');
+    el.textContent = resourceStatusAvailable ? '正常开放' : '维护中（已关闭获取入口）';
+    el.style.color = resourceStatusAvailable ? '#16a34a' : '#dc2626';
+    document.getElementById('resMaintenanceMessage').value = d.message || '';
+  }).catch(function() {});
+}
+
+function toggleResourceStatus() {
+  var next = !resourceStatusAvailable;
+  var msg = document.getElementById('resMaintenanceMessage').value.trim();
+  if (!next && !msg) {
+    toast('请填写维护提示文案');
+    return;
+  }
+  fetch('/api/resources/admin', {
+    method: 'POST',
+    headers: {
+      'Authorization': 'Bearer ' + adminToken,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ action: 'set_resource_status', available: next, message: msg })
+  }).then(function(r) { return r.json(); }).then(function(d) {
+    if (!d.success) { toast(d.error || '操作失败'); return; }
+    toast(d.message || '已更新');
+    loadResourceStatus();
+  }).catch(function() { toast('操作失败'); });
+}
+
 var currentStatus = 'pending';
+var resourceStatusAvailable = false;
 
 function switchTab(el) {
   document.querySelectorAll('.tab').forEach(function(t) { t.classList.remove('active'); });
@@ -606,6 +647,7 @@ function esc(s) { if (s === null || s === undefined || s === '') return ''; retu
 if (adminToken) {
   document.getElementById('loginView').style.display = 'none';
   document.getElementById('mainView').style.display = '';
+  loadResourceStatus();
   loadList('pending');
 }
 </script>

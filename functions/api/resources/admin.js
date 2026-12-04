@@ -1,6 +1,7 @@
 // functions/api/resources/admin.js
-// 管理员操作：审核/删除资源 + 分类配置管理
+// 管理员操作：审核/删除资源 + 分类配置管理 + 资源访问开关
 import { DEFAULT_TABS, invalidateTypes, ensureTypesTable } from './_types.js';
+import { getResourceStatus, setResourceStatus } from './_config.js';
 
 function checkAuth(request) {
   const authHeader = request.headers.get('Authorization');
@@ -24,6 +25,16 @@ export async function onRequestGet(context) {
   }
 
   const url = new URL(request.url);
+
+  // 资源访问开关状态
+  if (url.searchParams.get('list') === 'config') {
+    try {
+      const status = await getResourceStatus(env);
+      return Response.json({ success: true, available: status.available, message: status.message });
+    } catch (e) {
+      return Response.json({ success: false, error: '读取配置失败' });
+    }
+  }
 
   // 分类配置列表（含停用项）
   if (url.searchParams.get('list') === 'types') {
@@ -98,6 +109,18 @@ export async function onRequestPost(context) {
   }
 
   try {
+    // ---- 资源访问总开关 ----
+    if (action === 'set_resource_status') {
+      const available = body.available === true || body.available === 'true' || body.available === 1;
+      const result = await setResourceStatus(env, available, body.message);
+      return Response.json({
+        success: true,
+        message: available ? '资源访问已恢复' : '资源已切换为维护模式',
+        available: result.available,
+        maintenance_message: result.message
+      });
+    }
+
     // ---- 分类配置管理 ----
     if (action === 'type_init') {
       await ensureTypesTable(env);

@@ -47,6 +47,8 @@ h1{font-size:28px;color:#1f2d3d;margin-bottom:10px}
 .result-item:hover{box-shadow:0 4px 16px rgba(31,45,61,0.12);transform:translateY(-1px)}
 .result-info{flex:1;min-width:0}
 .result-title{font-size:15px;color:#1f2d3d;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.result-title a{color:inherit;text-decoration:none}
+.result-title a:hover{color:#2563eb;text-decoration:underline}
 .result-meta{font-size:12px;color:#94a3b8;margin-top:4px}
 .result-type{font-size:12px;color:#2563eb;background:#eff6ff;padding:4px 10px;border-radius:12px;white-space:nowrap}
 .empty{text-align:center;padding:60px 20px;color:#94a3b8}
@@ -76,6 +78,8 @@ footer.site-footer a{color:#2563eb;text-decoration:none}
 .sub-tab.active{background:#2563eb;color:#fff;border-color:#2563eb}
 .result-tags{display:flex;gap:4px;margin-top:4px;flex-wrap:wrap}
 .result-tag{font-size:11px;color:#64748b;background:#f1f5f9;padding:2px 8px;border-radius:8px}
+.maintenance-bar{display:none;align-items:flex-start;gap:8px;padding:10px 14px;margin-bottom:14px;background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;font-size:13px;color:#9a3412;line-height:1.6}
+.maintenance-bar.show{display:flex}
 
 /* 资源二维码弹窗 */
 .qr-mask{position:fixed;inset:0;z-index:2000;display:none;align-items:center;justify-content:center;padding:20px;background:rgba(15,23,42,.55)}
@@ -180,6 +184,11 @@ footer.site-footer a{color:#2563eb;text-decoration:none}
   <div id="rateLimitInfo" class="rate-limit-bar" style="display:flex;align-items:center;justify-content:center;gap:8px;padding:8px 16px;margin-bottom:14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;font-size:13px;color:#64748b;">
     <span id="limitIcon">📊</span>
     <span id="limitText">正在获取次数信息...</span>
+  </div>
+
+  <div id="maintenanceBar" class="maintenance-bar">
+    <span>⚠️</span>
+    <span id="maintenanceText"></span>
   </div>
 
   <div class="results" id="results">
@@ -394,7 +403,7 @@ function doSearch(q) {
         var id = item.id;
         html += '<div class="result-item" data-id="' + id + '" data-link="' + link + '" data-title="' + title + '" onclick="clickResource(this)">';
         html += '<div class="result-info">';
-        html += '<div class="result-title">' + escapeHtml(item.title) + '</div>';
+        html += '<div class="result-title"><a href="/r/' + id + '" onclick="event.stopPropagation()">' + escapeHtml(item.title) + '</a></div>';
         html += '<div class="result-meta">' + escapeHtml(item.type || '') + (date ? ' · ' + date : '') + (item.view_count ? ' · ' + item.view_count + '次查看' : '') + '</div>';
         // 剧本杀显示人数和类型标签
         if (item.type === '剧本杀') {
@@ -486,6 +495,44 @@ function loadLimitInfo() {
 
 loadLimitInfo();
 
+var RESOURCE_STATUS = { known: false, available: false, message: '正在检查资源状态...' };
+
+function applyResourceStatus() {
+  var bar = document.getElementById('maintenanceBar');
+  var text = document.getElementById('maintenanceText');
+  if (!bar || !text) return;
+  if (!RESOURCE_STATUS.known) {
+    bar.classList.remove('show');
+    return;
+  }
+  if (RESOURCE_STATUS.available) {
+    bar.classList.remove('show');
+  } else {
+    text.textContent = RESOURCE_STATUS.message || '资源维护中，请稍后再试';
+    bar.classList.add('show');
+  }
+}
+
+function loadResourceStatus() {
+  fetch('/api/resources/status', { cache: 'no-store' })
+    .then(function(r) { return r.json(); })
+    .then(function(data) {
+      if (data && data.success) {
+        RESOURCE_STATUS.available = data.available === true;
+        RESOURCE_STATUS.message = data.message || '资源维护中，请稍后再试';
+      }
+      RESOURCE_STATUS.known = true;
+      applyResourceStatus();
+    })
+    .catch(function() {
+      RESOURCE_STATUS.known = true;
+      RESOURCE_STATUS.available = false;
+      applyResourceStatus();
+    });
+}
+
+loadResourceStatus();
+
 var currentQrLink = '';
 
 function isMobileDevice() {
@@ -497,6 +544,15 @@ function isMobileDevice() {
 }
 
 function clickResource(el) {
+  if (!RESOURCE_STATUS.known) {
+    toast('正在检查资源状态，请稍候');
+    return;
+  }
+  if (!RESOURCE_STATUS.available) {
+    toast(RESOURCE_STATUS.message || '资源维护中，请稍后再试');
+    return;
+  }
+
   var id = el.dataset.id;
   var link = el.dataset.link;
   var title = el.dataset.title || '资源二维码';
