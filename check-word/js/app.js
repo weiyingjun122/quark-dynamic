@@ -725,6 +725,7 @@
       if (new URLSearchParams(location.search).get('mode') === 'batch') initialMode = 'batch';
     } catch (e) {}
     if (initialMode === 'batch') setMode('batch');
+    if (window.CHECKWORD_HIDE_MODE_SWITCH) modeSwitch.hidden = true;
     updateBatchCount();
   }
 
