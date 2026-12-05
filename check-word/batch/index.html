@@ -1,0 +1,365 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>违禁词批量检测工具 - txt/csv/xlsx 导入导出 - 实用资源整理站</title>
+<meta name="description" content="在线批量检测商品文案、标题、描述中的违禁词、敏感词、极限词，支持粘贴多条或上传 txt/csv/xlsx，命中词自动标红，可导出 CSV/Excel，适合电商运营和内容编辑发布前自查。">
+<link rel="canonical" href="https://www.weiyingjun.top/check-word/batch/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="违禁词批量检测工具 - txt/csv/xlsx 导入导出">
+<meta property="og:description" content="批量检测商品文案中的违禁词、敏感词、极限词，支持 txt/csv/xlsx 导入，命中词自动标红，导出 CSV/Excel。">
+<meta property="og:url" content="https://www.weiyingjun.top/check-word/batch/">
+    <meta property="og:image" content="https://www.weiyingjun.top/static/logo.svg">
+<meta property="og:locale" content="zh_CN">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='20' fill='%23e5484d'/%3E%3Ctext x='50' y='68' font-size='52' text-anchor='middle' fill='white'%3E%E6%A3%80%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="../css/style.css?v=4">
+<style>
+/* 导航栏 */
+.navbar { position: fixed; top: 0; left: 0; right: 0; z-index: 1000; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.08); height: 56px; display: flex; align-items: center; justify-content: center; }
+.navbar-inner { width: 100%; max-width: 900px; display: flex; align-items: center; justify-content: space-between; padding: 0 20px; }
+.navbar-brand { font-size: 16px; font-weight: bold; color: #1e90ff; text-decoration: none; }
+.navbar-links { display: flex; gap: 24px; position: absolute; left: 50%; transform: translateX(-50%); }
+.navbar-links a { text-decoration: none; color: #333; font-size: 15px; padding: 6px 0; border-bottom: 2px solid transparent; transition: all 0.2s; }
+.navbar-links a:hover, .navbar-links a.active { color: #1e90ff; border-bottom-color: #1e90ff; }
+body { padding-top: 56px !important; }
+</style>
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"WebApplication","name":"违禁词批量检测工具","url":"https://www.weiyingjun.top/check-word/batch/","description":"批量检测商品文案、标题、描述中的违禁词、敏感词、极限词，支持粘贴多条或上传 txt/csv/xlsx，命中词自动标红，可导出 CSV/Excel","applicationCategory":"UtilityApplication","operatingSystem":"Web Browser","offers":{"@type":"Offer","price":"0","priceCurrency":"CNY"},"browserRequirements":"Requires a modern web browser with JavaScript support"}
+</script>
+</head>
+<body>
+<nav class="navbar">
+    <div class="navbar-inner">
+        <a href="/" class="navbar-brand">实用资源整理站</a>
+        <div class="navbar-links">
+            <a href="/">首页</a>
+            <a href="/tools/" class="active">工具</a>
+            <a href="/search/">资源搜索</a>
+            <a href="/blog/">博客</a>
+        </div>
+    </div>
+</nav>
+<header class="site-header">
+  <div class="container">
+    <h1>违禁词批量检测工具</h1>
+    <p class="subtitle">一次检查多条商品标题、描述和文案，支持粘贴多条或上传 <b>txt / csv / xlsx</b>，命中词自动标红，可导出 CSV / Excel</p>
+    <p style="font-size:13px;margin-top:12px;opacity:.85;">
+      <a href="/check-word/" style="color:#fff;text-decoration:underline;font-weight:500;">← 返回单条检测</a>
+      &nbsp;·&nbsp;
+      <a href="/blog/check-word-guide.html" style="color:#fff;text-decoration:underline;font-weight:500;">相关教程</a>
+    </p>
+  </div>
+</header>
+
+<main class="container">
+  <div class="tool-card">
+
+    <div class="mode-switch" id="modeSwitch">
+      <button type="button" class="mode-btn" data-mode="single">单条检测</button>
+      <button type="button" class="mode-btn active" data-mode="batch">批量检测</button>
+    </div>
+
+    <div class="toolbar">
+      <nav class="tabs" id="tabs">
+        <button class="tab active" data-tab="ai">AI 违禁词</button>
+        <button class="tab" data-tab="xianyu">闲鱼违禁词</button>
+        <button class="tab" data-tab="douyin">抖音违禁词</button>
+        <button class="tab" data-tab="xiaohongshu">小红书违禁词</button>
+        <button class="tab" data-tab="bilibili">B站违禁词</button>
+        <button class="tab" data-tab="gongzhonghao">公众号违禁词</button>
+        <button class="tab" data-tab="kuaishou">快手违禁词</button>
+        <button class="tab" data-tab="taobao">淘宝违禁词</button>
+        <button class="tab" data-tab="pinduoduo">拼多多违禁词</button>
+        <button class="tab" data-tab="jd">京东违禁词</button>
+      </nav>
+      <div class="actions">
+        <button id="btnQr" class="action-btn" title="生成当前页面二维码">二维码</button>
+        <button id="btnDonate" class="action-btn" title="支持本站">打赏支持</button>
+        <button id="btnCopyLink" class="action-btn" title="复制带当前文本的链接">复制链接</button>
+      </div>
+    </div>
+
+    <div class="panel input-panel" id="singlePanel">
+      <textarea id="input" spellcheck="false" placeholder="在此粘贴或输入要检测的文本，点击「开始检查」自动标红违规词…"></textarea>
+      <div class="input-meta">
+        <span id="charCount">0 字</span>
+        <div class="btn-group">
+          <button id="btnCustom" class="btn" title="根据特定平台的特殊规定，添加自定义违禁词库">自定义违禁词库<span id="customBadge" class="badge" hidden></span></button>
+          <button id="btnCheck" class="btn primary">开始检查</button>
+          <button id="btnCopyResult" class="btn">复制结果</button>
+          <button id="btnReset" class="btn">清空</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel batch-panel" id="batchPanel" hidden>
+      <div class="batch-head">
+        <label class="batch-upload">
+          <input type="file" id="batchFile" accept=".txt,.csv,.xlsx" hidden>
+          <span class="btn">选择文件（txt / csv / xlsx）</span>
+        </label>
+        <span class="batch-hint">也可以直接粘贴，每行一条，或选择空行分隔；文件默认读取第一列</span>
+      </div>
+      <textarea id="batchInput" spellcheck="false" placeholder="每行一条文本，或空行分隔多条…"></textarea>
+      <div class="batch-meta">
+        <span id="batchCount">0 条</span>
+        <div class="batch-options">
+          <label><input type="radio" name="batchSplit" value="line" checked> 每行一条</label>
+          <label><input type="radio" name="batchSplit" value="blank"> 空行分隔</label>
+        </div>
+        <div class="btn-group">
+          <button id="btnBatchCheck" class="btn primary">开始批量检测</button>
+          <button id="btnBatchClear" class="btn">清空</button>
+          <button id="btnExportCsv" class="btn" disabled>导出 CSV</button>
+          <button id="btnExportExcel" class="btn" disabled>导出 Excel</button>
+        </div>
+      </div>
+      <div class="batch-file-info" id="batchFileInfo"></div>
+      <div class="batch-result" id="batchResult" hidden>
+        <div class="batch-summary" id="batchSummary"></div>
+        <div class="batch-table-wrap">
+          <table class="batch-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>文本</th>
+                <th>命中次数</th>
+                <th>命中词</th>
+                <th>风险</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="batchTbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel custom-panel" id="customPanel" hidden>
+      <div class="custom-head">
+        <label for="customWords">自定义违禁词库</label>
+        <span id="customCount" class="custom-count"></span>
+        <button id="btnClearCustom" class="link-btn" type="button">清空词库</button>
+      </div>
+      <p class="custom-desc">根据特定平台的特殊规定，自行添加需要规避的词汇，每行一个词，仅保存在本浏览器。</p>
+      <textarea id="customWords" rows="4" spellcheck="false" placeholder="补充检测词，每行一个，例如：&#10;免费送&#10;包过"></textarea>
+      <div class="custom-actions">
+        <button id="btnSaveCustom" class="btn primary">保存并生效</button>
+        <span id="customTip" class="tip"></span>
+      </div>
+    </div>
+
+    <div class="panel result-panel" id="resultPanel" style="display:none">
+      <div class="result-header">
+        <span>检测结果</span>
+        <span id="hitSummary" class="hit-summary"></span>
+      </div>
+      <div id="result" class="result-content" contenteditable="true" data-placeholder="检测结果将显示在这里"></div>
+    </div>
+
+  </div>
+
+  <div class="disclaimer">
+    本工具基于公开词库进行关键词匹配，检测结果仅供参考，不构成平台官方判定。发布前请以各平台最新规则为准。
+  </div>
+
+  <div class="tool-desc">
+    <h2>批量检测说明</h2>
+    <p>违禁词批量检测工具适合一次检查多条商品标题、商品描述、客服话术或自媒体文案。支持直接粘贴多条内容，也可以上传 txt、csv、xlsx 文件；表格文件默认读取第一列，并自动跳过“文本 / 内容 / text”等标题行。</p>
+    <p>检测结果会以表格展示，包含每条文本的命中次数、命中词和风险等级。可以导出 CSV 或 Excel：CSV 用【】标记命中词，Excel 中命中词会自动标红，方便直接交给团队修改。</p>
+    <p>所有文本都在浏览器本地处理，不会上传。如果只需要检查一段文字，可以返回<a href="/check-word/">单条检测页</a>。</p>
+
+    <h3>工具优势</h3>
+    <div class="td-grid">
+      <div class="td-card">
+        <span class="td-ico">📚</span>
+        <div>
+          <b>海量词库</b>
+          <p>涵盖各类极限词、虚假宣传用语、违规医疗用语等词库，支持 AI / 闲鱼 / 抖音 / 小红书 / B站 / 公众号 / 快手 / 淘宝 / 拼多多 / 京东 多平台一键切换。</p>
+        </div>
+      </div>
+      <div class="td-card">
+        <span class="td-ico">🧩</span>
+        <div>
+          <b>自定义扩展</b>
+          <p>支持根据特定平台的特殊规定，自行添加自定义违禁词库，让检测更加灵活、全面。</p>
+        </div>
+      </div>
+      <div class="td-card">
+        <span class="td-ico">🎯</span>
+        <div>
+          <b>直观标红</b>
+          <p>检测结果中，所有命中的违禁词都会以醒目的红色高亮展示，且结果框支持直接编辑修改。</p>
+        </div>
+      </div>
+      <div class="td-card">
+        <span class="td-ico">🔒</span>
+        <div>
+          <b>本地处理</b>
+          <p>文案检测过程完全在浏览器本地运行，不上传任何服务器，充分保护您的隐私与未公开的文案。</p>
+        </div>
+      </div>
+    </div>
+
+    <h3>使用步骤</h3>
+    <ol class="td-steps">
+      <li><span class="td-step-num">1</span><span>将您的文案或商品介绍，复制并粘贴到页面的主输入框中。</span></li>
+      <li><span class="td-step-num">2</span><span>（可选）如有特定平台需要规避的特殊词汇，可点击「自定义违禁词库」逐行添加。</span></li>
+      <li><span class="td-step-num">3</span><span>点击「开始检查」按钮，工具会立刻扫描全文，并在下方生成标红敏感词的结果视图。</span></li>
+      <li><span class="td-step-num">4</span><span>在结果框中直接修改标红的违规词语，修改完毕后点击「复制结果」即可获取合规文案。</span></li>
+    </ol>
+
+    <h3>使用场景</h3>
+    <div class="td-grid">
+      <div class="td-card">
+        <span class="td-ico">🛒</span>
+        <div>
+          <b>电商商品详情页优化</b>
+          <p>淘宝、拼多多、京东等平台对商品标题和详情页的用词有严格限制，使用"全网最低价""销量冠军""顶级品质"等极限词可能触发系统审核甚至被罚款。上架前用本工具检测一遍，可有效避免因违规用词导致的商品下架或店铺扣分，保障日常运营顺畅。</p>
+        </div>
+      </div>
+      <div class="td-card">
+        <span class="td-ico">📱</span>
+        <div>
+          <b>短视频及直播脚本审核</b>
+          <p>抖音、快手等短视频平台对直播话术和视频文案中的夸大宣传、绝对化用语管控严格。主播在开播前将口播脚本粘贴检测，可提前发现"绝对有效""百分之百""国家级"等高风险词汇，降低直播间被警告或限流的概率。</p>
+        </div>
+      </div>
+      <div class="td-card">
+        <span class="td-ico">📝</span>
+        <div>
+          <b>小红书种草笔记合规</b>
+          <p>小红书对虚假宣传和医疗美容类违禁词管控尤为严格，诸如"根治""祛除""无副作用"等用语极易触犯平台规则。创作者在发布笔记前先进行检测，可有效避免笔记被限流、屏蔽或账号被降权，保护辛苦积累的账号权重和粉丝流量。</p>
+        </div>
+      </div>
+      <div class="td-card">
+        <span class="td-ico">🏢</span>
+        <div>
+          <b>企业公众号及品牌宣传</b>
+          <p>企业在公众号、官网等渠道发布品牌宣传文案时，新广告法对"驰名商标""免检产品""最佳"等用语有明确禁止。市场部门在文案定稿前使用本工具逐项检查，既能确保宣传效果，又能规避法律风险，避免因措辞不当引发职业打假人投诉。</p>
+        </div>
+      </div>
+    </div>
+
+    <h3>使用技巧</h3>
+    <div class="td-grid">
+      <div class="td-card">
+        <span class="td-ico">💡</span>
+        <div>
+          <b>分段检测长文案</b>
+          <p>撰写较长的推广文案时，建议按段落分批粘贴检测，而非一次性粘贴整篇内容。这样不仅能更精准地定位违规词所在的具体位置，也便于逐段修改优化，避免遗漏。同时，分段检测还能减少浏览器内存占用，提升检测速度和使用体验。</p>
+        </div>
+      </div>
+      <div class="td-card">
+        <span class="td-ico">🔄</span>
+        <div>
+          <b>善用自定义词库积累经验</b>
+          <p>不同行业和平台的违禁词库各有差异，建议将自己在实际运营中遇到的高频违规词逐步添加到自定义词库中，持续积累专属的合规词库。这样随着词库的不断完善，检测效果会越来越精准，也能形成团队内部统一的用词规范和审核标准。</p>
+        </div>
+      </div>
+      <div class="td-card">
+        <span class="td-ico">📋</span>
+        <div>
+          <b>结合多平台词库交叉检测</b>
+          <p>如果您的内容需要同时发布到多个平台，建议依次切换不同平台词库进行检测。例如同一商品文案同时上架淘宝和拼多多，两个平台的违禁词规则可能存在差异，交叉检测可以确保文案在所有发布渠道都合规，避免因单一平台检测疏漏而产生违规。</p>
+        </div>
+      </div>
+    </div>
+
+    <h3>常见问题</h3>
+    <div class="faq-list">
+      <div class="faq-item"><b>检测结果准确吗？</b><p>工具基于内嵌的公开违禁词库进行关键词匹配，词库由开源词库每天自动同步更新，命中结果可高亮标出。检测结果仅供参考，正式发布前请以各平台最新官方规则为准。</p></div>
+      <div class="faq-item"><b>支持哪些平台？</b><p>支持 AI、闲鱼、抖音、小红书、B站、公众号、快手、淘宝、拼多多、京东等多个平台的违禁词/极限词检测，可一键切换平台词库，也支持自行添加自定义违禁词。</p></div>
+      <div class="faq-item"><b>我的文案会上传服务器吗？</b><p>不会。全部检测过程都在浏览器本地完成，文案不上传任何服务器，充分保护您的隐私与未公开内容。</p></div>
+      <div class="faq-item"><b>词库多久更新一次？</b><p>本工具词库由开源词库每天自动同步更新，尽可能贴近各平台最新合规要求。</p></div>
+      <div class="faq-item"><b>为什么同一个词在不同平台检测结果不同？</b><p>各平台对违禁词的界定标准并不完全一致，例如"最好"在某些平台属于极限词会被标记，而在另一些平台上可能不在其词库范围内。这正是本工具支持分平台检测的原因——切换到对应平台的词库，检测结果会更贴合该平台的实际审核规则，建议根据实际发布渠道选择对应词库。</p></div>
+      <div class="faq-item"><b>检测到违规词后应该怎么替换？</b><p>建议优先采用客观描述替代主观夸大，例如将"全网最低价"改为"限时特惠价"，将"销量第一"改为"热销爆款"，将"最好"改为"优质"。替换时注意保持语句通顺和营销效果，避免矫枉过正。对于无法替换的关键词，可考虑调整句式结构，用陈述事实的方式替代绝对化表达。</p></div>
+      <div class="faq-item"><b>自定义词库的数据安全如何保障？</b><p>自定义词库仅保存在您当前浏览器的本地存储中，不会上传到任何服务器或数据库。当您清除浏览器缓存或更换浏览器时，词库需要重新添加。如果您需要在多台设备上同步词库，建议将词库内容导出为文本文件备份，随时可以在其他设备上重新导入使用。</p></div>
+    </div>
+  </div>
+</main>
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    { "@type": "Question", "name": "违禁词检测结果准确吗？", "acceptedAnswer": { "@type": "Answer", "text": "工具基于内置开源的违禁词库进行匹配，词库每天自动更新，结果仅供参考，请以各平台最新官方规则为准。" } },
+    { "@type": "Question", "name": "支持哪些平台？", "acceptedAnswer": { "@type": "Answer", "text": "支持 AI、闲鱼、抖音、小红书、B站、公众号、快手、淘宝、拼多多、京东等多个平台的违禁词、极限词检测，可一键切换平台词库。" } },
+    { "@type": "Question", "name": "文案会上传服务器吗？", "acceptedAnswer": { "@type": "Answer", "text": "不会。检测全程在浏览器本地完成，文案不上传任何服务器，隐私有保障。" } },
+    { "@type": "Question", "name": "违禁词库多久更新一次？", "acceptedAnswer": { "@type": "Answer", "text": "违禁词库由开源词库每日自动同步更新。" } }
+  ]
+}
+</script>
+
+
+<style>
+.related-tools{margin:40px 0 0;padding:24px;background:#f8fafc;border-radius:12px}
+.related-tools h3{font-size:16px;color:#1f2d3d;margin-bottom:14px;font-weight:600}
+.related-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
+.related-item{display:flex;align-items:center;gap:8px;padding:10px 12px;background:#fff;border-radius:8px;text-decoration:none;color:#333;font-size:13px;border:1px solid #e2e8f0;transition:all .2s}
+.related-item:hover{border-color:#2563eb;color:#2563eb;box-shadow:0 2px 8px rgba(37,99,235,.1)}
+.related-icon{font-size:18px;flex-shrink:0}
+</style>
+
+<div class="related-tools">
+  <h3>相关工具推荐</h3>
+  <div class="related-grid">
+        <a href="/extract/" class="related-item"><span class="related-icon">📝</span>文本提取</a>
+    <a href="/data-masking/" class="related-item"><span class="related-icon">🛡️</span>数据脱敏</a>
+    <a href="/text-unique/" class="related-item"><span class="related-icon">🔤</span>文本去重</a>
+
+  </div>
+</div>
+
+
+
+<!-- 二维码弹窗 -->
+<div class="modal" id="qrModal">
+  <div class="modal-box">
+    <h3>扫码访问</h3>
+    <div id="qrcode"></div>
+    <p class="modal-tip">用手机扫一扫，即可访问本工具</p>
+    <button class="btn close-modal" data-close="qrModal">关闭</button>
+  </div>
+</div>
+
+<!-- 打赏弹窗 -->
+<div class="modal" id="donateModal">
+  <div class="modal-box donate-box">
+    <h3>打赏支持</h3>
+    <p class="modal-tip">喜欢就支持一下，我们会更努力!</p>
+    <div class="donate-cards">
+      <div class="pay-card pay-card-wechat">
+        <div class="pay-card-head">
+          <svg viewBox="0 0 24 24" class="pay-logo" aria-hidden="true"><path fill="currentColor" d="M8.691 2.188C3.891 2.188 0 5.476 0 9.53c0 2.212 1.17 4.203 3.002 5.55a.59.59 0 0 1 .213.665l-.39 1.48c-.019.07-.048.141-.048.213 0 .163.13.295.29.295a.326.326 0 0 0 .167-.054l1.903-1.114a.864.864 0 0 1 .717-.098 10.16 10.16 0 0 0 2.837.403c.276 0 .543-.027.811-.05-.857-2.578.157-4.972 1.932-6.446 1.703-1.415 3.882-1.98 5.853-1.838-.576-3.583-4.196-6.348-8.596-6.348zM5.785 5.991c.642 0 1.162.529 1.162 1.18a1.17 1.17 0 0 1-1.162 1.178A1.17 1.17 0 0 1 4.623 7.17c0-.651.52-1.18 1.162-1.18zm5.813 0c.642 0 1.162.529 1.162 1.18a1.17 1.17 0 0 1-1.162 1.178 1.17 1.17 0 0 1-1.162-1.178c0-.651.52-1.18 1.162-1.18zm5.34 2.867c-1.797-.052-3.746.512-5.28 1.786-1.72 1.428-2.687 3.72-1.78 6.22.942 2.453 3.666 4.229 6.884 4.229.826 0 1.622-.12 2.361-.336a.722.722 0 0 1 .598.082l1.584.926a.272.272 0 0 0 .14.047c.134 0 .24-.111.24-.247 0-.06-.023-.12-.038-.177l-.327-1.233a.582.582 0 0 1-.023-.156.49.49 0 0 1 .201-.398C23.024 18.48 24 16.82 24 14.98c0-3.21-2.931-5.837-6.656-6.088V8.89c-.135-.01-.27-.027-.407-.03zm-2.53 3.274c.535 0 .969.44.969.982a.976.976 0 0 1-.969.983.976.976 0 0 1-.969-.983c0-.542.434-.982.97-.982zm4.844 0c.535 0 .969.44.969.982a.976.976 0 0 1-.969.983.976.976 0 0 1-.969-.983c0-.542.434-.982.969-.982z"/></svg>
+          <span>微信支付</span>
+        </div>
+        <img class="pay-qr" src="../images/donate-wechat.png" alt="微信收款码">
+        <p class="pay-main">扫描二维码付款</p>
+        <p class="pay-sub">欢迎使用微信付款</p>
+      </div>
+      <div class="pay-card pay-card-alipay">
+        <div class="pay-card-head">
+          <svg viewBox="0 0 24 24" class="pay-logo" aria-hidden="true"><path fill="currentColor" d="M19.695 15.07c3.426 1.158 4.203 1.22 4.203 1.22V3.846c0-2.124-1.705-3.845-3.81-3.845H3.914C1.808.001.102 1.722.102 3.846v16.31c0 2.123 1.706 3.845 3.813 3.845h16.173c2.105 0 3.81-1.722 3.81-3.845v-.157s-6.19-2.602-9.315-4.119c-2.096 2.602-4.8 4.181-7.607 4.181-4.75 0-6.361-4.19-4.112-6.949.49-.602 1.324-1.175 2.617-1.497 2.025-.502 5.247.313 8.266 1.317a16.796 16.796 0 0 0 1.341-3.302H5.781v-.952h4.799V6.975H4.77v-.953h5.81V3.591s0-.409.411-.409h2.347v2.84h5.744v.951h-5.744v1.704h4.69a19.453 19.453 0 0 1-1.986 5.06c1.424.52 2.702 1.011 3.654 1.333m-13.81-2.032c-.596.06-1.71.325-2.321.869-1.83 1.608-.735 4.55 2.968 4.55 2.151 0 4.301-1.388 5.99-3.61-2.403-1.182-4.438-2.028-6.637-1.809"/></svg>
+          <span>支付宝支付</span>
+        </div>
+        <img class="pay-qr" src="../images/donate-alipay.png" alt="支付宝收款码">
+        <p class="pay-main">扫描二维码付款</p>
+        <p class="pay-sub">欢迎使用支付宝付款</p>
+      </div>
+    </div>
+    <button class="btn close-modal" data-close="donateModal">关闭</button>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+<script>window.CHECKWORD_DEFAULT_MODE = 'batch';</script>
+<script src="../js/words.js?v=3"></script>
+<script src="../js/ac.js?v=3"></script>
+<script src="../js/app.js?v=4"></script>
+<script src="/static/footer.js"></script>
+<script>renderFooter();</script>
+</body>
+</html>

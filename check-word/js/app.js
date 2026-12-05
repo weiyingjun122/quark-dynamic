@@ -331,7 +331,7 @@
       if (!excelJsPromise) {
         excelJsPromise = new Promise(function (resolve, reject) {
           var s = document.createElement('script');
-          s.src = 'js/exceljs.min.js?v=1';
+          s.src = '/check-word/js/exceljs.min.js?v=1';
           s.async = true;
           s.onload = function () {
             if (window.ExcelJS) resolve(window.ExcelJS);
@@ -719,6 +719,12 @@
     batchRerun = function () {
       if (batchState.results.length) runBatchCheck(true);
     };
+
+    var initialMode = window.CHECKWORD_DEFAULT_MODE === 'batch' ? 'batch' : 'single';
+    try {
+      if (new URLSearchParams(location.search).get('mode') === 'batch') initialMode = 'batch';
+    } catch (e) {}
+    if (initialMode === 'batch') setMode('batch');
     updateBatchCount();
   }
 
