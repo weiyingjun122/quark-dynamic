@@ -7,6 +7,8 @@
   var currentTab = 'ai';
   var automata = {};      // tab -> AhoCorasick
   var CUSTOM_KEY = 'checkword_custom_v1';
+  var batchMode = false;
+  var batchRerun = null;
 
   var input = $('input');
   var result = $('result');
@@ -63,6 +65,7 @@
   }
 
   function rerunCheck() {
+    if (batchMode && batchRerun) { batchRerun(); return; }
     if (resultPanel.style.display !== 'none') { $('btnCheck').click(); }
   }
 
@@ -90,6 +93,7 @@
     Array.prototype.forEach.call(tabsEl.children, function (b) { b.classList.remove('active'); });
     btn.classList.add('active');
     updateCount();
+    if (batchMode && batchRerun) batchRerun();
   });
 
   function updateCount() {
@@ -221,6 +225,504 @@
   $('btnClearCustom').addEventListener('click', clearCustomWords);
   customWords.value = getCustomWords().join('\n');
   updateCustomBadge();
+
+  /* ---------- 批量检测 ---------- */
+  function initBatch() {
+    var modeSwitch = $('modeSwitch');
+    var singlePanel = $('singlePanel');
+    var batchPanel = $('batchPanel');
+    if (!modeSwitch || !batchPanel) return;
+
+    var batchInput = $('batchInput');
+    var batchFile = $('batchFile');
+    var batchCount = $('batchCount');
+    var batchFileInfo = $('batchFileInfo');
+    var batchResult = $('batchResult');
+    var batchSummary = $('batchSummary');
+    var batchTbody = $('batchTbody');
+    var btnBatchCheck = $('btnBatchCheck');
+    var btnBatchClear = $('btnBatchClear');
+    var btnExportCsv = $('btnExportCsv');
+    var btnExportExcel = $('btnExportExcel');
+    var batchState = { results: [] };
+    var excelJsPromise = null;
+
+    function escapeHtml(s) {
+      return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function riskLabel(risk) {
+      return risk === 'high' ? '高' : risk === 'medium' ? '中' : '低';
+    }
+
+    function timestamp() {
+      var d = new Date();
+      var p = function (n) { return (n < 10 ? '0' : '') + n; };
+      return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes());
+    }
+
+    function getItems() {
+      var checked = document.querySelector('input[name="batchSplit"]:checked');
+      var split = checked ? checked.value : 'line';
+      var text = batchInput.value.replace(/\r\n/g, '\n');
+      if (!text.trim()) return [];
+      var parts = split === 'blank' ? text.split(/\n\s*\n/) : text.split('\n');
+      return parts.map(function (s) { return s.trim(); }).filter(Boolean);
+    }
+
+    function updateBatchCount() {
+      var count = getItems().length;
+      batchCount.textContent = count + ' 条' + (count > 500 ? '（超出上限）' : '');
+      batchCount.style.color = count > 500 ? 'var(--primary)' : '';
+    }
+
+    function setExportEnabled(enabled) {
+      btnExportCsv.disabled = !enabled;
+      btnExportExcel.disabled = !enabled;
+    }
+
+    function invalidateResults() {
+      if (!batchState.results.length) return;
+      batchState.results = [];
+      batchResult.hidden = true;
+      batchTbody.innerHTML = '';
+      batchSummary.textContent = '';
+      setExportEnabled(false);
+    }
+
+    function setItems(items, fileName) {
+      if (items.length > 500) {
+        items = items.slice(0, 500);
+        showToast('单次最多 500 条，已截取前 500 条');
+      }
+      batchInput.value = items.join('\n');
+      batchFileInfo.textContent = fileName
+        ? '已读取 ' + fileName + '，共 ' + items.length + ' 条'
+        : '';
+      updateBatchCount();
+      invalidateResults();
+    }
+
+    function readAsArrayBuffer(file) {
+      return new Promise(function (resolve, reject) {
+        var reader = new FileReader();
+        reader.onload = function () { resolve(reader.result); };
+        reader.onerror = reject;
+        reader.readAsArrayBuffer(file);
+      });
+    }
+
+    function readTextSmart(file) {
+      return readAsArrayBuffer(file).then(function (buf) {
+        var text = new TextDecoder('utf-8').decode(buf);
+        if (text.indexOf('\uFFFD') !== -1) {
+          try { text = new TextDecoder('gbk').decode(buf); } catch (e) {}
+        }
+        return text.replace(/^\uFEFF/, '');
+      });
+    }
+
+    function loadExcelJS() {
+      if (window.ExcelJS) return Promise.resolve(window.ExcelJS);
+      if (!excelJsPromise) {
+        excelJsPromise = new Promise(function (resolve, reject) {
+          var s = document.createElement('script');
+          s.src = 'js/exceljs.min.js?v=1';
+          s.async = true;
+          s.onload = function () {
+            if (window.ExcelJS) resolve(window.ExcelJS);
+            else reject(new Error('ExcelJS not available'));
+          };
+          s.onerror = function () { reject(new Error('ExcelJS load failed')); };
+          document.head.appendChild(s);
+        });
+      }
+      return excelJsPromise;
+    }
+
+    function parseCSV(text) {
+      var rows = [];
+      var row = [];
+      var field = '';
+      var inQuotes = false;
+      for (var i = 0; i < text.length; i++) {
+        var c = text[i];
+        if (inQuotes) {
+          if (c === '"') {
+            if (text[i + 1] === '"') { field += '"'; i++; }
+            else inQuotes = false;
+          } else {
+            field += c;
+          }
+        } else if (c === '"') {
+          inQuotes = true;
+        } else if (c === ',') {
+          row.push(field);
+          field = '';
+        } else if (c === '\n') {
+          row.push(field);
+          rows.push(row);
+          row = [];
+          field = '';
+        } else if (c !== '\r') {
+          field += c;
+        }
+      }
+      if (field || row.length) {
+        row.push(field);
+        rows.push(row);
+      }
+      return rows;
+    }
+
+    function looksLikeHeader(value) {
+      return /^(文本|内容|文案|标题|句子|段落|text|content|title)$/i.test(String(value || '').trim());
+    }
+
+    function cellText(value) {
+      if (value == null) return '';
+      if (typeof value === 'object') {
+        if (value.richText) return value.richText.map(function (r) { return r.text; }).join('');
+        if (value.text != null) return String(value.text);
+        if (value.result != null) return String(value.result);
+        if (value instanceof Date) return value.toISOString().slice(0, 10);
+      }
+      return String(value);
+    }
+
+    function handleFile() {
+      var file = batchFile.files && batchFile.files[0];
+      if (!file) return;
+      var name = file.name || '';
+      var ext = (name.split('.').pop() || '').toLowerCase();
+      if (file.size > 10 * 1024 * 1024) {
+        showToast('文件不能超过 10MB');
+        batchFile.value = '';
+        return;
+      }
+      batchFileInfo.textContent = '正在读取：' + name;
+
+      if (ext === 'txt') {
+        readTextSmart(file).then(function (text) {
+          batchInput.value = text;
+          batchFileInfo.textContent = '已读取 ' + name + '，共 ' + getItems().length + ' 条';
+          updateBatchCount();
+          invalidateResults();
+        }).catch(function () { showToast('文件读取失败'); });
+      } else if (ext === 'csv') {
+        readTextSmart(file).then(function (text) {
+          var rows = parseCSV(text);
+          var items = [];
+          rows.forEach(function (row, index) {
+            var val = String(row[0] == null ? '' : row[0]).trim();
+            if (!val) return;
+            if (index === 0 && looksLikeHeader(val)) return;
+            items.push(val);
+          });
+          setItems(items, name);
+        }).catch(function () { showToast('CSV 读取失败'); });
+      } else if (ext === 'xlsx') {
+        loadExcelJS().then(function (ExcelJS) {
+          return readAsArrayBuffer(file).then(function (buf) {
+            var wb = new ExcelJS.Workbook();
+            return wb.xlsx.load(buf).then(function () {
+              var ws = wb.worksheets[0];
+              var items = [];
+              var first = true;
+              if (!ws) throw new Error('empty workbook');
+              ws.eachRow({ includeEmpty: false }, function (row) {
+                var val = cellText(row.getCell(1).value).trim();
+                if (!val) return;
+                if (first) {
+                  first = false;
+                  if (looksLikeHeader(val)) return;
+                }
+                items.push(val);
+              });
+              setItems(items, name);
+            });
+          });
+        }).catch(function () {
+          showToast('Excel 读取失败，请确认是 .xlsx 文件');
+        });
+      } else {
+        showToast('仅支持 txt、csv、xlsx 文件');
+      }
+      batchFile.value = '';
+    }
+
+    function setMode(next) {
+      batchMode = next === 'batch';
+      Array.prototype.forEach.call(modeSwitch.querySelectorAll('.mode-btn'), function (btn) {
+        btn.classList.toggle('active', btn.getAttribute('data-mode') === next);
+      });
+      singlePanel.hidden = batchMode;
+      batchPanel.hidden = !batchMode;
+      if (batchMode) {
+        resultPanel.style.display = 'none';
+        updateBatchCount();
+        batchInput.focus();
+      } else if (result.innerHTML.trim()) {
+        resultPanel.style.display = 'block';
+      }
+    }
+
+    function runBatchCheck(silent) {
+      var items = getItems();
+      if (!items.length) {
+        if (!silent) showToast('请先输入或上传要检测的文本');
+        return;
+      }
+      if (items.length > 500) {
+        showToast('单次最多 500 条，请分批检测');
+        return;
+      }
+
+      var ac = getAutomaton(currentTab);
+      var results = items.map(function (text, index) {
+        var found = ac.findAll(text);
+        var occurrences = found.positions.length;
+        var risk = occurrences === 0 ? 'low' : (occurrences >= 3 ? 'high' : 'medium');
+        return {
+          idx: index + 1,
+          text: text,
+          words: found.words,
+          occurrences: occurrences,
+          positions: found.positions,
+          risk: risk
+        };
+      });
+
+      batchState.results = results;
+      renderBatchResults(results, ac);
+      setExportEnabled(true);
+      batchResult.hidden = false;
+      if (!silent && batchResult.scrollIntoView) {
+        batchResult.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }
+
+    function renderBatchResults(results, ac) {
+      var hitItems = 0;
+      var totalHits = 0;
+      results.forEach(function (r) {
+        if (r.occurrences > 0) hitItems++;
+        totalHits += r.occurrences;
+      });
+      batchSummary.textContent = '共 ' + results.length + ' 条，命中 ' + hitItems + ' 条，累计命中 ' + totalHits + ' 次';
+      batchSummary.className = 'batch-summary' + (hitItems ? '' : ' clean');
+
+      var html = results.map(function (r) {
+        var previewText = r.text.length > 200 ? r.text.slice(0, 200) + '…' : r.text;
+        var fullText = r.text.length > 5000 ? r.text.slice(0, 5000) + '…' : r.text;
+        var previewHtml = ac.highlight(previewText);
+        var fullHtml = ac.highlight(fullText);
+        var wordsHtml = r.words.length ? r.words.map(escapeHtml).join('、') : '-';
+        var label = riskLabel(r.risk);
+        return '<tr>' +
+          '<td class="num">' + r.idx + '</td>' +
+          '<td><div class="batch-text">' + previewHtml + '</div></td>' +
+          '<td class="num">' + r.occurrences + '</td>' +
+          '<td class="hits-cell">' + wordsHtml + '</td>' +
+          '<td><span class="risk risk-' + r.risk + '">' + label + '</span></td>' +
+          '<td><button type="button" class="link-btn batch-view" data-idx="' + r.idx + '">查看</button></td>' +
+          '</tr>' +
+          '<tr class="batch-detail" data-detail="' + r.idx + '" hidden><td colspan="6"><div class="batch-full">' + fullHtml + '</div></td></tr>';
+      }).join('');
+      batchTbody.innerHTML = html;
+    }
+
+    function mergePositions(positions) {
+      var sorted = positions.slice().sort(function (a, b) { return a.index - b.index; });
+      var merged = [];
+      for (var i = 0; i < sorted.length; i++) {
+        var p = sorted[i];
+        var start = p.index;
+        var end = start + p.word.length;
+        var last = merged[merged.length - 1];
+        if (last && start < last.end) {
+          if (end > last.end) { last.end = end; last.word = p.word; }
+        } else {
+          merged.push({ start: start, end: end, word: p.word });
+        }
+      }
+      return merged;
+    }
+
+    function bracketHits(text, positions) {
+      var merged = mergePositions(positions);
+      var out = '';
+      var pos = 0;
+      merged.forEach(function (seg) {
+        out += text.slice(pos, seg.start) + '【' + text.slice(seg.start, seg.end) + '】';
+        pos = seg.end;
+      });
+      return out + text.slice(pos);
+    }
+
+    function csvEscape(value) {
+      var s = value == null ? '' : String(value);
+      // 防止 Excel 把以 = + - @ 开头的文本当成公式执行
+      if (/^[=+\-@]/.test(s)) s = "'" + s;
+      return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    }
+
+    function downloadBlob(data, filename, mime) {
+      var blob = new Blob([data], { type: mime });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () {
+        URL.revokeObjectURL(url);
+        if (a.parentNode) a.parentNode.removeChild(a);
+      }, 1000);
+    }
+
+    function exportCsv() {
+      if (!batchState.results.length) { showToast('请先批量检测'); return; }
+      var rows = [['序号', '原文', '高亮文本', '命中词', '命中次数', '风险等级']];
+      batchState.results.forEach(function (r) {
+        rows.push([
+          r.idx,
+          r.text,
+          bracketHits(r.text, r.positions),
+          r.words.join('、'),
+          r.occurrences,
+          riskLabel(r.risk)
+        ]);
+      });
+      var csv = '\uFEFF' + rows.map(function (row) {
+        return row.map(csvEscape).join(',');
+      }).join('\r\n');
+      downloadBlob(csv, '违禁词批量检测-' + timestamp() + '.csv', 'text/csv;charset=utf-8');
+    }
+
+    function buildRichText(text, positions) {
+      var merged = mergePositions(positions);
+      if (!merged.length) return text;
+      var runs = [];
+      var pos = 0;
+      merged.forEach(function (seg) {
+        if (seg.start > pos) {
+          runs.push({ text: text.slice(pos, seg.start), font: { color: { argb: 'FF2B2F36' } } });
+        }
+        runs.push({ text: text.slice(seg.start, seg.end), font: { color: { argb: 'FFE63B3B' }, bold: true } });
+        pos = seg.end;
+      });
+      if (pos < text.length) {
+        runs.push({ text: text.slice(pos), font: { color: { argb: 'FF2B2F36' } } });
+      }
+      return { richText: runs };
+    }
+
+    function exportExcel() {
+      if (!batchState.results.length) { showToast('请先批量检测'); return; }
+      showToast('正在生成 Excel...');
+      loadExcelJS().then(function (ExcelJS) {
+        var wb = new ExcelJS.Workbook();
+        var ws = wb.addWorksheet('检测结果');
+        ws.columns = [
+          { header: '序号', key: 'idx', width: 8 },
+          { header: '原文（违禁词标红）', key: 'text', width: 60 },
+          { header: '命中次数', key: 'count', width: 10 },
+          { header: '命中词', key: 'words', width: 30 },
+          { header: '风险等级', key: 'risk', width: 10 }
+        ];
+
+        var header = ws.getRow(1);
+        header.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+        header.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE63B3B' } };
+        header.alignment = { vertical: 'middle', horizontal: 'center' };
+        header.height = 24;
+
+        batchState.results.forEach(function (r) {
+          var text = r.text.length > 30000 ? r.text.slice(0, 30000) : r.text;
+          var positions = r.positions.filter(function (p) { return p.index < text.length; });
+          var row = ws.addRow({
+            idx: r.idx,
+            text: buildRichText(text, positions),
+            count: r.occurrences,
+            words: r.words.join('、') || '-',
+            risk: riskLabel(r.risk)
+          });
+          row.getCell(1).alignment = { vertical: 'top', horizontal: 'center' };
+          row.getCell(2).alignment = { vertical: 'top', wrapText: true };
+          row.getCell(3).alignment = { vertical: 'top', horizontal: 'center' };
+          row.getCell(4).alignment = { vertical: 'top', wrapText: true };
+          row.getCell(5).alignment = { vertical: 'top', horizontal: 'center' };
+          if (r.occurrences > 0) {
+            row.getCell(4).font = { color: { argb: 'FFE63B3B' }, bold: true };
+          }
+          var fillColor = r.risk === 'high' ? 'FFFFE3E3' : r.risk === 'medium' ? 'FFFFF3D6' : 'FFE8F7EE';
+          row.getCell(5).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: fillColor } };
+        });
+
+        ws.views = [{ state: 'frozen', ySplit: 1 }];
+        ws.autoFilter = 'A1:E1';
+        return wb.xlsx.writeBuffer().then(function (buffer) {
+          downloadBlob(
+            buffer,
+            '违禁词批量检测-' + timestamp() + '.xlsx',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+          );
+        });
+      }).catch(function () {
+        showToast('Excel 组件加载失败，请改用 CSV 导出');
+      });
+    }
+
+    modeSwitch.addEventListener('click', function (e) {
+      var btn = e.target.closest('.mode-btn');
+      if (!btn) return;
+      setMode(btn.getAttribute('data-mode'));
+    });
+
+    Array.prototype.forEach.call(document.querySelectorAll('input[name="batchSplit"]'), function (radio) {
+      radio.addEventListener('change', function () {
+        updateBatchCount();
+        invalidateResults();
+      });
+    });
+
+    batchInput.addEventListener('input', function () {
+      updateBatchCount();
+      invalidateResults();
+    });
+    batchFile.addEventListener('change', handleFile);
+    btnBatchCheck.addEventListener('click', function () { runBatchCheck(false); });
+    btnBatchClear.addEventListener('click', function () {
+      batchInput.value = '';
+      batchFileInfo.textContent = '';
+      invalidateResults();
+      updateBatchCount();
+      batchInput.focus();
+    });
+    btnExportCsv.addEventListener('click', exportCsv);
+    btnExportExcel.addEventListener('click', exportExcel);
+    batchTbody.addEventListener('click', function (e) {
+      var btn = e.target.closest('.batch-view');
+      if (!btn) return;
+      var idx = btn.getAttribute('data-idx');
+      var detail = batchTbody.querySelector('tr[data-detail="' + idx + '"]');
+      if (!detail) return;
+      detail.hidden = !detail.hidden;
+      btn.textContent = detail.hidden ? '查看' : '收起';
+    });
+
+    batchRerun = function () {
+      if (batchState.results.length) runBatchCheck(true);
+    };
+    updateBatchCount();
+  }
+
+  initBatch();
 
   /* ---------- 输入计数 ---------- */
   input.addEventListener('input', updateCount);
