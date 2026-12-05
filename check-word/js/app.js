@@ -244,7 +244,7 @@
     var btnBatchClear = $('btnBatchClear');
     var btnExportCsv = $('btnExportCsv');
     var btnExportExcel = $('btnExportExcel');
-    var batchState = { results: [] };
+    var batchState = { results: [], items: null, fromFile: false };
     var excelJsPromise = null;
 
     function escapeHtml(s) {
@@ -266,6 +266,7 @@
     }
 
     function getItems() {
+      if (batchState.fromFile && batchState.items) return batchState.items.slice();
       var checked = document.querySelector('input[name="batchSplit"]:checked');
       var split = checked ? checked.value : 'line';
       var text = batchInput.value.replace(/\r\n/g, '\n');
@@ -299,9 +300,11 @@
         items = items.slice(0, 500);
         showToast('单次最多 500 条，已截取前 500 条');
       }
+      batchState.items = items.slice();
+      batchState.fromFile = true;
       batchInput.value = items.join('\n');
       batchFileInfo.textContent = fileName
-        ? '已读取 ' + fileName + '，共 ' + items.length + ' 条'
+        ? '已读取 ' + fileName + '，共 ' + items.length + ' 条（单元格内换行不会拆分）'
         : '';
       updateBatchCount();
       invalidateResults();
@@ -408,6 +411,8 @@
 
       if (ext === 'txt') {
         readTextSmart(file).then(function (text) {
+          batchState.items = null;
+          batchState.fromFile = false;
           batchInput.value = text;
           batchFileInfo.textContent = '已读取 ' + name + '，共 ' + getItems().length + ' 条';
           updateBatchCount();
@@ -686,18 +691,24 @@
 
     Array.prototype.forEach.call(document.querySelectorAll('input[name="batchSplit"]'), function (radio) {
       radio.addEventListener('change', function () {
+        batchState.items = null;
+        batchState.fromFile = false;
         updateBatchCount();
         invalidateResults();
       });
     });
 
     batchInput.addEventListener('input', function () {
+      batchState.items = null;
+      batchState.fromFile = false;
       updateBatchCount();
       invalidateResults();
     });
     batchFile.addEventListener('change', handleFile);
     btnBatchCheck.addEventListener('click', function () { runBatchCheck(false); });
     btnBatchClear.addEventListener('click', function () {
+      batchState.items = null;
+      batchState.fromFile = false;
       batchInput.value = '';
       batchFileInfo.textContent = '';
       invalidateResults();
