@@ -1,10 +1,22 @@
 /*
   Cache-Control: public, max-age=300, stale-while-revalidate=600
 
-/check-word/*
+/check-word/
   CDN-Cache-Control: public, max-age=600
 
-/tools/*
+/check-word/index.html
+  CDN-Cache-Control: public, max-age=600
+
+/check-word/batch/
+  CDN-Cache-Control: public, max-age=600
+
+/check-word/batch/index.html
+  CDN-Cache-Control: public, max-age=600
+
+/tools/
+  CDN-Cache-Control: public, max-age=600
+
+/tools/index.html
   CDN-Cache-Control: public, max-age=600
 
 /static/*
