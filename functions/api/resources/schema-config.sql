@@ -8,4 +8,4 @@ CREATE TABLE IF NOT EXISTS site_config (
 
 INSERT OR IGNORE INTO site_config (key, value) VALUES ('resources_available', 'false');
 INSERT OR IGNORE INTO site_config (key, value)
-VALUES ('resources_maintenance_message', '资源维护中，预计 1 月 1 日恢复，敬请期待。');
+VALUES ('resources_maintenance_message', '资源维护中，正在更新资源链接，预计 1 月 31 日恢复，敬请期待。');

@@ -1,6 +1,6 @@
 // functions/api/resources/_config.js
 // 资源访问总开关：维护期/分享链接失效时，统一关闭“获取资源”入口
-const DEFAULT_MESSAGE = '资源维护中，预计 1 月 1 日恢复，敬请期待。';
+const DEFAULT_MESSAGE = '资源维护中，正在更新资源链接，预计 1 月 31 日恢复，敬请期待。';
 const CACHE_TTL = 30 * 1000;
 let cache = { at: 0, value: null };
 
