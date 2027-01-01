@@ -157,7 +157,7 @@ export async function onRequestPost(context) {
 
   try {
     const rs = await env.RESOURCES_DB.prepare(
-      "SELECT title, link, type FROM resources WHERE status = 'approved' AND (title LIKE ? OR keywords LIKE ?) ORDER BY view_count DESC, created_at DESC LIMIT 4"
+      "SELECT title, link, type FROM resources WHERE status = 'approved' AND is_active = 1 AND (title LIKE ? OR keywords LIKE ?) ORDER BY view_count DESC, created_at DESC LIMIT 4"
     ).bind('%' + q + '%', '%' + q + '%').all();
     const list = rs.results || [];
 

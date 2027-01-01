@@ -38,7 +38,7 @@ export async function onRequestGet(context) {
 
   try {
     const results = await env.RESOURCES_DB.prepare(
-      "SELECT id, title, link, type, status, created_at FROM resources WHERE submitted_by = ? ORDER BY created_at DESC LIMIT ? OFFSET ?"
+      "SELECT id, title, link, type, status, is_active, created_at FROM resources WHERE submitted_by = ? ORDER BY created_at DESC LIMIT ? OFFSET ?"
     ).bind(user.username, limit, offset).all();
 
     return Response.json({

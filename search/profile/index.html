@@ -399,9 +399,12 @@ function loadMyResources() {
       }
       el.innerHTML = d.results.map(function(item) {
         var date = item.created_at ? item.created_at.substring(0, 10) : '';
+        var linkHtml = Number(item.is_active) === 1
+          ? '<a class="resource-link" href="' + esc(item.link) + '" target="_blank">' + esc(item.link) + '</a>'
+          : '<div class="resource-link" style="color:#94a3b8">链接更新中</div>';
         return '<div class="resource-item"><div class="resource-title">' + esc(item.title) + '</div>' +
           '<div class="resource-meta"><span class="status-dot status-' + item.status + '"></span>' + statusLabel(item.status) + ' · ' + (item.type || '') + ' · ' + date + '</div>' +
-          '<a class="resource-link" href="' + esc(item.link) + '" target="_blank">' + esc(item.link) + '</a></div>';
+          linkHtml + '</div>';
       }).join('');
     }).catch(function() { el.innerHTML = '<div class="empty">加载失败</div>'; });
 }

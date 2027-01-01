@@ -19,6 +19,22 @@ export async function onRequestPost(context) {
     return Response.json({ success: false, error: '缺少资源ID' });
   }
 
+  // 仅允许生效资源被获取
+  try {
+    const resource = await env.RESOURCES_DB.prepare(
+      "SELECT is_active FROM resources WHERE id = ? AND status = 'approved'"
+    ).bind(id).first();
+    if (!resource || Number(resource.is_active) !== 1) {
+      return Response.json({
+        success: false,
+        error: 'resource_inactive',
+        message: '该资源链接正在更新，暂不可用'
+      }, { status: 404 });
+    }
+  } catch (e) {
+    return Response.json({ success: false, error: '资源查询失败' }, { status: 500 });
+  }
+
   // 次数限制：未登录3次/天，登录5次/天，VIP用户自定义（北京时间UTC+8）
   const DAILY_LIMIT_UNLOGGED = 3;
   const DAILY_LIMIT_LOGGED = 5;
@@ -81,7 +97,7 @@ export async function onRequestPost(context) {
 
     // 增加资源浏览次数
     await env.RESOURCES_DB.prepare(
-      "UPDATE resources SET view_count = view_count + 1 WHERE id = ? AND status = 'approved'"
+      "UPDATE resources SET view_count = view_count + 1 WHERE id = ? AND status = 'approved' AND is_active = 1"
     ).bind(id).run();
 
     const remaining = maxLimit - usedCount - 1;

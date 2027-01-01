@@ -84,7 +84,7 @@ export async function onRequestGet(context) {
   try {
     const rel = await env.RESOURCES_DB.prepare(
       "SELECT id, title, type, view_count FROM resources " +
-      "WHERE status = 'approved' AND id != ? AND type = ? " +
+      "WHERE status = 'approved' AND is_active = 1 AND id != ? AND type = ? " +
       "ORDER BY view_count DESC, id DESC LIMIT 6"
     ).bind(id, row.type || '').all();
     related = rel.results || [];
@@ -94,15 +94,17 @@ export async function onRequestGet(context) {
     try {
       const rel = await env.RESOURCES_DB.prepare(
         "SELECT id, title, type, view_count FROM resources " +
-        "WHERE status = 'approved' AND id != ? ORDER BY view_count DESC, id DESC LIMIT 6"
+        "WHERE status = 'approved' AND is_active = 1 AND id != ? ORDER BY view_count DESC, id DESC LIMIT 6"
       ).bind(id).all();
       related = rel.results || [];
     } catch (e) {}
   }
 
+  const resourceActive = Number(row.is_active) === 1;
+  const available = status.available && resourceActive;
   const summary = buildSummary(row);
   const hasRealSummary = String(row.summary || '').trim().length >= 80;
-  const indexable = Number(row.indexable) === 1 || (row.indexable === undefined && hasRealSummary);
+  const indexable = resourceActive && (Number(row.indexable) === 1 || (row.indexable === undefined && hasRealSummary));
   const type = row.type || '其他';
   const date = String(row.updated_at || row.created_at || '').slice(0, 10);
   const code = extractCode(row.link);
@@ -136,12 +138,15 @@ export async function onRequestGet(context) {
       }).join('')
     : '<div class="empty-rel">暂无相关推荐，去搜索更多资源。</div>';
 
-  const getHtml = status.available
+  const getHtml = available
     ? `<button id="getBtn" class="get-btn" type="button" onclick="handleGet(event)">获取网盘资源</button>` +
       `<p class="get-tip">电脑端会弹出二维码；手机/平板点击后直接打开</p>` +
       `<p class="get-msg" id="getMsg"></p>`
-    : `<div class="maintenance-card"><b>资源维护中</b><p>${esc(status.message)}</p></div>` +
-      `<p class="get-tip">维护期间暂不提供获取入口，恢复后会第一时间开放。</p>`;
+    : resourceActive
+      ? `<div class="maintenance-card"><b>资源维护中</b><p>${esc(status.message)}</p></div>` +
+        `<p class="get-tip">维护期间暂不提供获取入口，恢复后会第一时间开放。</p>`
+      : `<div class="maintenance-card"><b>资源更新中</b><p>该资源链接正在更新，暂不提供获取入口。</p></div>` +
+        `<p class="get-tip">链接更新完成后会自动恢复。</p>`;
 
   const infoRows = [
     ['资源分类', type],
@@ -330,7 +335,7 @@ aside{grid-area:side}
 <script src="/static/qrcode.min.js"></script>
 <script>
 var RESOURCE_ID = ${Number(row.id)};
-var RESOURCE_LINK = ${status.available ? jsonForScript(row.link || '') : "''"};
+var RESOURCE_LINK = ${available ? jsonForScript(row.link || '') : "''"};
 var RESOURCE_TITLE = ${jsonForScript(row.title || '')};
 var getBusy = false;
 

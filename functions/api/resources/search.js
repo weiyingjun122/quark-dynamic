@@ -23,7 +23,7 @@ export async function onRequestGet(context) {
     let total = 0;
 
     // 构建WHERE条件
-    let conditions = ["status = 'approved'"];
+    let conditions = ["status = 'approved'", "is_active = 1"];
     let params = [];
 
     if (type && type !== '全部') {

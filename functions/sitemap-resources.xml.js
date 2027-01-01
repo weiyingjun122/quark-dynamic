@@ -26,7 +26,7 @@ export async function onRequestGet(context) {
   if (hasIndexable) {
     try {
       const result = await env.RESOURCES_DB.prepare(
-        "SELECT id, updated_at FROM resources WHERE status = 'approved' AND indexable = 1 " +
+        "SELECT id, updated_at FROM resources WHERE status = 'approved' AND is_active = 1 AND indexable = 1 " +
         "ORDER BY id DESC LIMIT 50000"
       ).all();
       rows = result.results || [];

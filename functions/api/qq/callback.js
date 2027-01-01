@@ -157,7 +157,7 @@ async function sendC2C(env, userOpenid, msgId, text, searchUrl) {
 
 async function searchResources(env, q) {
   const rs = await env.RESOURCES_DB.prepare(
-    "SELECT title, link FROM resources WHERE status = 'approved' AND (title LIKE ? OR keywords LIKE ?) ORDER BY view_count DESC, created_at DESC LIMIT 3"
+    "SELECT title, link FROM resources WHERE status = 'approved' AND is_active = 1 AND (title LIKE ? OR keywords LIKE ?) ORDER BY view_count DESC, created_at DESC LIMIT 3"
   ).bind('%' + q + '%', '%' + q + '%').all();
   return rs.results || [];
 }

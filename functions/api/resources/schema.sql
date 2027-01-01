@@ -12,6 +12,8 @@ CREATE TABLE IF NOT EXISTS resources (
   view_count INTEGER DEFAULT 0,
   player_count INTEGER,
   genre TEXT,
+  is_active INTEGER NOT NULL DEFAULT 1,
+  link_updated_at TEXT DEFAULT '',
   created_at TEXT DEFAULT (datetime('now')),
   updated_at TEXT DEFAULT (datetime('now'))
 );

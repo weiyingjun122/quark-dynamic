@@ -12,7 +12,7 @@ export async function onRequestGet(context) {
 
   try {
     const results = await env.RESOURCES_DB.prepare(
-      "SELECT id, title, type, keywords, view_count, created_at FROM resources WHERE status = 'approved' ORDER BY view_count DESC, created_at DESC LIMIT ?"
+      "SELECT id, title, type, keywords, view_count, created_at FROM resources WHERE status = 'approved' AND is_active = 1 ORDER BY view_count DESC, created_at DESC LIMIT ?"
     ).bind(limit).all();
 
     return Response.json({
