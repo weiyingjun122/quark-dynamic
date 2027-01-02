@@ -559,7 +559,8 @@ function pickSuggestion(el) {
   if (!kw) return;
   document.getElementById('searchInput').value = kw;
   hideSuggest();
-  doSearch(kw);
+  // 热门词/联想词按全站搜索，自动清除之前的分类筛选
+  searchAllTypes();
 }
 
 function searchAllTypes() {
