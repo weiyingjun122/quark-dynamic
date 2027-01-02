@@ -321,7 +321,9 @@ function setType(el) {
   resetSubTabs();
   syncSubRows();
   currentPage = 1;
-  doSearch(document.getElementById('searchInput').value.trim());
+  // 切换分类时清空搜索词，直接展示该分类资源
+  document.getElementById('searchInput').value = '';
+  doSearch('');
 }
 
 function setChild(el) {
@@ -335,7 +337,8 @@ function setChild(el) {
   el.classList.add('active');
   currentChild = el.dataset.child;
   currentPage = 1;
-  doSearch(document.getElementById('searchInput').value.trim());
+  document.getElementById('searchInput').value = '';
+  doSearch('');
 }
 
 function setPlayer(el) {
@@ -343,7 +346,8 @@ function setPlayer(el) {
   el.classList.add('active');
   currentPlayer = el.dataset.player;
   currentPage = 1;
-  doSearch(document.getElementById('searchInput').value.trim());
+  document.getElementById('searchInput').value = '';
+  doSearch('');
 }
 
 function setGenre(el) {
@@ -351,7 +355,8 @@ function setGenre(el) {
   el.classList.add('active');
   currentGenre = el.dataset.genre;
   currentPage = 1;
-  doSearch(document.getElementById('searchInput').value.trim());
+  document.getElementById('searchInput').value = '';
+  doSearch('');
 }
 
 function resetSubTabs() {
