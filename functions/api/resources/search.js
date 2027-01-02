@@ -72,11 +72,10 @@ export async function onRequestGet(context) {
     return String(s).replace(/[\\%_]/g, '\\$&');
   }
 
-  if (q && page === 1) recordSearchKeyword(env, q, context);
-
   const cacheKey = url.pathname + url.search;
   const cached = cacheGet(cacheKey);
   if (cached) {
+    if (q && page === 1 && cached.total > 0) recordSearchKeyword(env, q, context);
     return Response.json(cached, { headers: { ...RESPONSE_HEADERS, 'X-Cache': 'HIT' } });
   }
 
@@ -182,6 +181,24 @@ export async function onRequestGet(context) {
       } catch (e) {}
     }
 
+    // 分类/筛选条件导致无结果时，计算清除筛选后的命中数，供前端提示
+    let fallbackTotal = 0;
+    if (total === 0 && q && terms.length > 0 && baseConditions.length > 2) {
+      try {
+        const fbConds = ["status = 'approved'", 'is_active = 1'];
+        const fbParams = [];
+        for (const term of terms) {
+          const like = `%${escapeLike(term)}%`;
+          fbConds.push("(title LIKE ? ESCAPE '\\' OR keywords LIKE ? ESCAPE '\\')");
+          fbParams.push(like, like);
+        }
+        const fbRow = await env.RESOURCES_DB.prepare(
+          `SELECT COUNT(*) as total FROM resources WHERE ${fbConds.join(' AND ')}`
+        ).bind(...fbParams).first();
+        fallbackTotal = (fbRow && fbRow.total) || 0;
+      } catch (e) {}
+    }
+
     const payload = {
       success: true,
       results: results.results || [],
@@ -189,8 +206,10 @@ export async function onRequestGet(context) {
       page,
       limit,
       totalPages: Math.ceil(total / limit),
-      suggestions
+      suggestions,
+      fallbackTotal
     };
+    if (q && page === 1 && total > 0) recordSearchKeyword(env, q, context);
     cacheSet(cacheKey, payload);
     return Response.json(payload, { headers: { ...RESPONSE_HEADERS, 'X-Cache': 'MISS' } });
 
