@@ -4,7 +4,7 @@ const ZW = /[\u200b-\u200f\u202a-\u202e\u2060\ufeff]/g;
 const SUFFIX_PAREN = /\([^)]*(?:\d+\s*[-~至]\s*\d+\s*人|\d+\s*人|开放|封闭|半开放|完整版|无水印|高清|珍藏版|新版|修订版|电子书|全\d+册|套装|全集|更新版)[^)]*\)/g;
 const PLAYER = /\d+\s*[-~至]\s*\d+\s*人\s*(?:开放|封闭|半开放)?\s*本?|\d+\s*人\s*(?:开放|封闭|半开放)?\s*本?/g;
 const NOISE = /(?:完整版|无水印|高清|珍藏版|修订版|新版|电子书|套装|全集|全\d+册|全\d+集|共\d+册|更新版|整理版)/g;
-const PUNCT = /[\s\W_]+/g;
+const PUNCT = /[^\p{L}\p{N}]+/gu;
 
 export function normalizeTitle(input) {
   let s = String(input || '');
