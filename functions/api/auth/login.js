@@ -11,7 +11,8 @@ async function hashPassword(password, salt) {
 async function generateToken(env, userId, username) {
   const header = btoa(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
   const payload = btoa(JSON.stringify({ id: userId, username, exp: Date.now() + 7 * 24 * 3600 * 1000 }));
-  const secret = env.JWT_SECRET || 'wyj-resource-site-secret-2026';
+  const secret = env.JWT_SECRET;
+  if (!secret) throw new Error('JWT_SECRET 未配置');
   const encoder = new TextEncoder();
   const key = await crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   const signature = await crypto.subtle.sign('HMAC', key, encoder.encode(header + '.' + payload));

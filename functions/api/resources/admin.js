@@ -6,9 +6,10 @@ import { ensureLinkHealthSchema, checkQuarkLink, runLinkCheckBatch, reactivateRe
 import { sendWecomMarkdown, notifyNewlyDead } from './_notify.js';
 import { findDuplicateGroups } from './_dedupe.js';
 
-function checkAuth(request) {
+function checkAuth(request, env) {
   const authHeader = request.headers.get('Authorization');
-  const adminToken = 'wyj122731';
+  const adminToken = env && env.ADMIN_TOKEN ? String(env.ADMIN_TOKEN) : '';
+  if (!adminToken) return false;
   return authHeader === `Bearer ${adminToken}`;
 }
 
@@ -19,7 +20,7 @@ function err(msg) {
 export async function onRequestGet(context) {
   const { env, request } = context;
 
-  if (!checkAuth(request)) {
+  if (!checkAuth(request, env)) {
     return Response.json({ success: false, error: '未授权' }, { status: 401 });
   }
 
@@ -141,7 +142,7 @@ export async function onRequestGet(context) {
 export async function onRequestPost(context) {
   const { env, request } = context;
 
-  if (!checkAuth(request)) {
+  if (!checkAuth(request, env)) {
     return Response.json({ success: false, error: '未授权' }, { status: 401 });
   }
 

@@ -1,6 +1,10 @@
 // 定时巡检线上资源链接（由 GitHub Actions 调用）
 const BASE = (process.env.SITE_BASE || 'https://www.weiyingjun.top').replace(/\/$/, '');
-const TOKEN = process.env.ADMIN_TOKEN || 'wyj122731';
+const TOKEN = process.env.ADMIN_TOKEN;
+if (!TOKEN) {
+  console.error('缺少 ADMIN_TOKEN 环境变量');
+  process.exit(1);
+}
 
 async function postCheck(cursor, limit) {
   let lastErr = null;

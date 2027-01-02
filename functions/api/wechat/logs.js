@@ -2,9 +2,10 @@
 // 查询机器人收发记录（含回复内容），返回解析好的中文字段
 // GET /api/wechat/logs?q=关键词&kind=post&from=openid&limit=50&page=1
 
-function checkAuth(request) {
+function checkAuth(request, env) {
   const authHeader = request.headers.get('Authorization');
-  const adminToken = 'wyj122731';
+  const adminToken = env && env.ADMIN_TOKEN ? String(env.ADMIN_TOKEN) : '';
+  if (!adminToken) return false;
   return authHeader === `Bearer ${adminToken}`;
 }
 
@@ -73,7 +74,7 @@ function shape(r) {
 export async function onRequestGet(context) {
   const { env, request } = context;
 
-  if (!checkAuth(request)) {
+  if (!checkAuth(request, env)) {
     return Response.json({ success: false, error: '未授权' }, { status: 401 });
   }
 

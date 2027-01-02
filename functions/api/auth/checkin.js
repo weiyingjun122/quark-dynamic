@@ -9,7 +9,8 @@ async function verifyToken(env, request) {
     const parts = token.split('.');
     if (parts.length !== 3) return null;
     const [h, p, s] = parts;
-    const secret = env.JWT_SECRET || 'wyj-resource-site-secret-2026';
+    const secret = env.JWT_SECRET;
+    if (!secret) return null;
     const enc = new TextEncoder();
     const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
     const sigStr = s.replace(/-/g, '+').replace(/_/g, '/');

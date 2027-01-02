@@ -11,7 +11,8 @@ async function verifyToken(env, request) {
     if (parts.length !== 3) return null;
 
     const [headerB64, payloadB64, sigB64] = parts;
-    const secret = env.JWT_SECRET || 'wyj-resource-site-secret-2026';
+    const secret = env.JWT_SECRET;
+    if (!secret) return null;
     const encoder = new TextEncoder();
     const key = await crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
 

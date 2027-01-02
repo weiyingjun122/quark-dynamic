@@ -20,9 +20,5 @@
       "database_name": "resources-db",
       "database_id": "43aa6408-d976-443f-9648-a86710f14ecd"
     }
-  ],
-  "vars": {
-    "JWT_SECRET": "wyj-resource-site-secret-2026",
-    "TURNSTILE_SECRET": "0x4AAAAAAE_i8PRIXAdj4Ei5EInM5HFoZIY"
-  }
+  ]
 }
