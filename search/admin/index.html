@@ -250,13 +250,24 @@ async function checkLinks() {
     while (hasMore && rounds < 300) {
       rounds++;
       prog.textContent = '检测中：已检测 ' + total + ' 条，新下架 ' + dead + ' 条...';
-      var r = await fetch('/api/resources/admin', {
-        method: 'POST',
-        headers: { 'Authorization': 'Bearer ' + adminToken, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'check_links', cursor: cursor, limit: 30 })
-      });
-      var d = await r.json();
-      if (!d.success) throw new Error(d.error || '检测失败');
+      var d = null, lastErr = null;
+      for (var attempt = 1; attempt <= 3; attempt++) {
+        try {
+          var r = await fetch('/api/resources/admin', {
+            method: 'POST',
+            headers: { 'Authorization': 'Bearer ' + adminToken, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'check_links', cursor: cursor, limit: 30 })
+          });
+          d = await r.json();
+          if (!d.success) throw new Error(d.error || '检测失败');
+          break;
+        } catch (err) {
+          lastErr = err;
+          d = null;
+          if (attempt < 3) await new Promise(function (res) { setTimeout(res, 1200 * attempt); });
+        }
+      }
+      if (!d) throw lastErr || new Error('检测失败');
       total += d.checked || 0;
       dead += (d.newlyDead || []).length;
       errors += d.errors || 0;

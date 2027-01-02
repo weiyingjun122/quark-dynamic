@@ -2,6 +2,41 @@
 const BASE = (process.env.SITE_BASE || 'https://www.weiyingjun.top').replace(/\/$/, '');
 const TOKEN = process.env.ADMIN_TOKEN || 'wyj122731';
 
+async function postCheck(cursor, limit) {
+  let lastErr = null;
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(function () { controller.abort(); }, 45000);
+      let res;
+      try {
+        res = await fetch(BASE + '/api/resources/admin', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer ' + TOKEN
+          },
+          body: JSON.stringify({ action: 'check_links', cursor, limit }),
+          signal: controller.signal
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+      let data = null;
+      try { data = await res.json(); } catch (e) {}
+      if (!res.ok || !data || !data.success) {
+        throw new Error('HTTP ' + res.status + ' ' + ((data && data.error) || ''));
+      }
+      return data;
+    } catch (e) {
+      lastErr = e;
+      console.log(`batch retry ${attempt}/4 failed: ${e && e.message ? e.message : e}`);
+      if (attempt < 4) await new Promise(function (r) { setTimeout(r, 2000 * attempt); });
+    }
+  }
+  throw lastErr;
+}
+
 async function main() {
   let cursor = 0;
   let total = 0;
@@ -12,19 +47,7 @@ async function main() {
 
   while (hasMore && rounds < 500) {
     rounds++;
-    const res = await fetch(BASE + '/api/resources/admin', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer ' + TOKEN
-      },
-      body: JSON.stringify({ action: 'check_links', cursor, limit: 30 })
-    });
-    let data = null;
-    try { data = await res.json(); } catch (e) {}
-    if (!res.ok || !data || !data.success) {
-      throw new Error('check_links failed: HTTP ' + res.status + ' ' + ((data && data.error) || ''));
-    }
+    const data = await postCheck(cursor, 30);
     total += data.checked || 0;
     newDead += (data.newlyDead || []).length;
     errors += data.errors || 0;
