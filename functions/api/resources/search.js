@@ -10,13 +10,17 @@ export async function onRequestGet(context) {
   }
 
   const url = new URL(request.url);
-  const q = url.searchParams.get('q') || '';
+  const q = (url.searchParams.get('q') || '').trim().slice(0, 100);
   const type = url.searchParams.get('type') || '';
   const playerCount = url.searchParams.get('player_count') || '';
   const genre = url.searchParams.get('genre') || '';
   const page = Math.max(1, parseInt(url.searchParams.get('page') || '1'));
   const limit = Math.min(50, Math.max(1, parseInt(url.searchParams.get('limit') || '20')));
   const offset = (page - 1) * limit;
+
+  function escapeLike(s) {
+    return String(s).replace(/[\\%_]/g, '\\$&');
+  }
 
   try {
     let results = [];
@@ -54,9 +58,14 @@ export async function onRequestGet(context) {
       params.push(genre);
     }
 
-    if (q.trim()) {
-      conditions.push("(title LIKE ? OR keywords LIKE ?)");
-      params.push(`%${q.trim()}%`, `%${q.trim()}%`);
+    if (q) {
+      // 空格/逗号分隔多个关键词，按 AND 匹配标题或关键词，最多 8 个词
+      const terms = q.split(/[\s,，、]+/).map(function (t) { return t.trim(); }).filter(Boolean).slice(0, 8);
+      for (const term of terms) {
+        const like = `%${escapeLike(term)}%`;
+        conditions.push("(title LIKE ? ESCAPE '\\' OR keywords LIKE ? ESCAPE '\\')");
+        params.push(like, like);
+      }
     }
 
     const whereClause = conditions.join(' AND ');
@@ -66,10 +75,23 @@ export async function onRequestGet(context) {
     ).bind(...params).first();
     total = countResult?.total || 0;
 
+    let orderBy = 'view_count DESC, created_at DESC';
+    let orderParams = [];
+    if (q) {
+      const whole = escapeLike(q);
+      orderBy =
+        "CASE WHEN title = ? THEN 0 " +
+        "WHEN title LIKE ? ESCAPE '\\' THEN 1 " +
+        "WHEN title LIKE ? ESCAPE '\\' THEN 2 " +
+        "WHEN keywords LIKE ? ESCAPE '\\' THEN 3 ELSE 4 END, " +
+        "view_count DESC, created_at DESC";
+      orderParams = [q, `${whole}%`, `%${whole}%`, `%${whole}%`];
+    }
+
     const stmt = env.RESOURCES_DB.prepare(
-      `SELECT id, title, link, type, keywords, source, view_count, created_at, player_count, genre FROM resources WHERE ${whereClause} ORDER BY view_count DESC, created_at DESC LIMIT ? OFFSET ?`
+      `SELECT id, title, link, type, keywords, source, view_count, created_at, player_count, genre FROM resources WHERE ${whereClause} ORDER BY ${orderBy} LIMIT ? OFFSET ?`
     );
-    results = await stmt.bind(...params, limit, offset).all();
+    results = await stmt.bind(...params, ...orderParams, limit, offset).all();
 
     return Response.json({
       success: true,

@@ -1,5 +1,22 @@
 // functions/api/resources/view.js
 // POST /api/resources/view - 增加资源浏览次数（共享搜索次数限制）
+let visitsReady = false;
+
+async function ensureVisitsTable(env) {
+  if (visitsReady) return;
+  await env.RESOURCES_DB.prepare(
+    'CREATE TABLE IF NOT EXISTS resource_visits (' +
+    'identifier TEXT NOT NULL, ' +
+    'resource_id INTEGER NOT NULL, ' +
+    'last_viewed_at TEXT NOT NULL, ' +
+    'PRIMARY KEY (identifier, resource_id))'
+  ).run();
+  await env.RESOURCES_DB.prepare(
+    'CREATE INDEX IF NOT EXISTS idx_resource_visits_viewed ON resource_visits(last_viewed_at)'
+  ).run();
+  visitsReady = true;
+}
+
 export async function onRequestPost(context) {
   const { env, request } = context;
 
@@ -68,6 +85,8 @@ export async function onRequestPost(context) {
   const maxLimit = isLogged ? (VIP_LIMITS[username] || DAILY_LIMIT_LOGGED) : DAILY_LIMIT_UNLOGGED;
 
   try {
+    await ensureVisitsTable(env);
+
     // 查询今日已用次数
     const used = await env.RESOURCES_DB.prepare(
       'SELECT search_count FROM search_limits WHERE identifier = ? AND date = ?'
@@ -75,7 +94,12 @@ export async function onRequestPost(context) {
 
     const usedCount = used?.search_count || 0;
 
-    if (usedCount >= maxLimit) {
+    // 同一标识 10 分钟内重复获取同一资源，不重复扣每日次数
+    const recent = await env.RESOURCES_DB.prepare(
+      "SELECT 1 AS hit FROM resource_visits WHERE identifier = ? AND resource_id = ? AND last_viewed_at > datetime('now', '-10 minutes')"
+    ).bind(identifier, id).first();
+
+    if (!recent && usedCount >= maxLimit) {
       return Response.json({
         success: false,
         error: 'rate_limited',
@@ -84,25 +108,32 @@ export async function onRequestPost(context) {
       }, { status: 429 });
     }
 
-    // 更新次数
-    if (used) {
-      await env.RESOURCES_DB.prepare(
-        'UPDATE search_limits SET search_count = search_count + 1 WHERE identifier = ? AND date = ?'
-      ).bind(identifier, today).run();
-    } else {
-      await env.RESOURCES_DB.prepare(
-        'INSERT INTO search_limits (identifier, date, search_count) VALUES (?, ?, 1)'
-      ).bind(identifier, today).run();
+    // 更新次数（重复访问不扣次数）
+    if (!recent) {
+      if (used) {
+        await env.RESOURCES_DB.prepare(
+          'UPDATE search_limits SET search_count = search_count + 1 WHERE identifier = ? AND date = ?'
+        ).bind(identifier, today).run();
+      } else {
+        await env.RESOURCES_DB.prepare(
+          'INSERT INTO search_limits (identifier, date, search_count) VALUES (?, ?, 1)'
+        ).bind(identifier, today).run();
+      }
     }
+
+    await env.RESOURCES_DB.prepare(
+      "INSERT INTO resource_visits (identifier, resource_id, last_viewed_at) VALUES (?, ?, datetime('now')) " +
+      "ON CONFLICT(identifier, resource_id) DO UPDATE SET last_viewed_at = datetime('now')"
+    ).bind(identifier, id).run();
 
     // 增加资源浏览次数
     await env.RESOURCES_DB.prepare(
       "UPDATE resources SET view_count = view_count + 1 WHERE id = ? AND status = 'approved' AND is_active = 1"
     ).bind(id).run();
 
-    const remaining = maxLimit - usedCount - 1;
+    const remaining = Math.max(0, maxLimit - usedCount - (recent ? 0 : 1));
 
-    return Response.json({ success: true, remaining, limit: maxLimit });
+    return Response.json({ success: true, remaining, limit: maxLimit, duplicate: !!recent });
 
   } catch (err) {
     return Response.json({ success: false, error: '记录失败' });

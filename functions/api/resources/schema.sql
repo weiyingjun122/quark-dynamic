@@ -22,3 +22,12 @@ CREATE INDEX IF NOT EXISTS idx_resources_status ON resources(status);
 CREATE INDEX IF NOT EXISTS idx_resources_type ON resources(type);
 CREATE INDEX IF NOT EXISTS idx_resources_created_at ON resources(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_resources_view_count ON resources(view_count DESC);
+
+-- 同一用户/IP 10 分钟内重复访问同一资源不重复扣次数
+CREATE TABLE IF NOT EXISTS resource_visits (
+  identifier TEXT NOT NULL,
+  resource_id INTEGER NOT NULL,
+  last_viewed_at TEXT NOT NULL,
+  PRIMARY KEY (identifier, resource_id)
+);
+CREATE INDEX IF NOT EXISTS idx_resource_visits_viewed ON resource_visits(last_viewed_at);

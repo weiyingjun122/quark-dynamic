@@ -109,6 +109,21 @@ export async function onRequestPost(context) {
   }
 
   try {
+    // ---- 批量启用/禁用资源 ----
+    if (action === 'set_resources_active') {
+      const ids = (Array.isArray(body.ids) ? body.ids : [])
+        .map(function (x) { return parseInt(x, 10); })
+        .filter(Number.isFinite);
+      if (ids.length === 0) return err('缺少资源ID');
+      if (ids.length > 500) return err('单次最多 500 条');
+      const active = (body.active === true || body.active === 'true' || body.active === 1) ? 1 : 0;
+      const stmt = env.RESOURCES_DB.prepare(
+        "UPDATE resources SET is_active = ?, updated_at = datetime('now') WHERE id = ?"
+      );
+      await env.RESOURCES_DB.batch(ids.map(function (id) { return stmt.bind(active, id); }));
+      return Response.json({ success: true, message: active ? '已启用 ' + ids.length + ' 条资源' : '已停用 ' + ids.length + ' 条资源', updated: ids.length, active: active });
+    }
+
     // ---- 资源访问总开关 ----
     if (action === 'set_resource_status') {
       const available = body.available === true || body.available === 'true' || body.available === 1;

@@ -364,7 +364,40 @@ function resetSubTabs() {
 var currentPage = 1;
 var TOKEN_KEY = 'user_auth_token';
 
-function doSearch(q) {
+function buildSearchUrl(q) {
+  var params = new URLSearchParams();
+  var query = (q || '').trim();
+  if (query) params.set('q', query);
+  if (currentType) params.set('type', currentType);
+  if (currentType === '剧本杀') {
+    if (currentPlayer && currentPlayer !== '全部') params.set('player_count', currentPlayer);
+    if (currentGenre && currentGenre !== '全部') params.set('genre', currentGenre);
+  }
+  if (currentChild && currentChild !== '全部' && childrenOf(currentType).length) {
+    params.set('child', currentChild);
+  }
+  if (currentPage > 1) params.set('page', String(currentPage));
+  var qs = params.toString();
+  return location.pathname + (qs ? '?' + qs : '');
+}
+
+function syncSearchUrl(q, mode) {
+  if (!mode || mode === 'none') return;
+  var url = buildSearchUrl(q);
+  if (url === location.pathname + location.search) return;
+  if (mode === 'push') history.pushState({}, '', url);
+  else history.replaceState({}, '', url);
+}
+
+function groupQrHtml() {
+  return '<div style="margin-top:14px;font-size:14px;color:#4b5563;line-height:1.7">想要的资源没找到？加入QQ求资源群，进群后发资源名，帮你找！' +
+    '<div style="margin-top:10px"><img src="/static/qrcode_1790949131605.jpg" alt="QQ求资源群二维码" style="width:min(260px,70vw);height:min(260px,70vw);object-fit:contain;border:1px solid #e5e7eb;border-radius:8px"></div>' +
+    '<div style="font-size:12px;color:#9ca3af;margin-top:6px">手机QQ扫码进群</div></div>';
+}
+
+function doSearch(q, urlMode) {
+  q = q || '';
+  syncSearchUrl(q, urlMode || 'push');
   var resultsEl = document.getElementById('results');
   resultsEl.innerHTML = '<div class="empty"><div class="empty-text">加载中...</div></div>';
 
@@ -383,15 +416,15 @@ function doSearch(q) {
   fetch(url)
     .then(function(r) { return r.json(); })
     .then(function(data) {
-      if (!data.success || !data.results || data.results.length === 0) {
-        var msg = q ? '没有找到相关资源，试试其他关键词？' : '暂无该类型资源';
-        var ask = '<div class="empty"><div class="empty-icon">📭</div><div class="empty-text">' + msg + '</div>';
-        if (q) {
-          ask += '<div style="margin-top:14px;font-size:14px;color:#4b5563;line-height:1.7">想要的资源没找到？加入QQ求资源群，进群后发资源名，帮你找！' +
-            '<div style="margin-top:10px"><img src="/static/qrcode_1790949131605.jpg" alt="QQ求资源群二维码" style="width:min(260px,70vw);height:min(260px,70vw);object-fit:contain;border:1px solid #e5e7eb;border-radius:8px"></div>' +
-            '<div style="font-size:12px;color:#9ca3af;margin-top:6px">手机QQ扫码进群</div></div>';
-        }
-        ask += '</div>';
+      if (!data || !data.success) {
+        resultsEl.innerHTML = '<div class="empty"><div class="empty-icon">⚠️</div><div class="empty-text">搜索出错，请稍后重试</div>' + groupQrHtml() + '</div>';
+        return;
+      }
+      if (!data.results || data.results.length === 0) {
+        var msg = q ? '暂时没有找到可用的已更新资源' : '当前分类暂时没有可用的已更新资源';
+        var ask = '<div class="empty"><div class="empty-icon">📭</div><div class="empty-text">' + msg + '</div>' +
+          '<div style="margin-top:8px;font-size:13px;color:#94a3b8;line-height:1.7">当前仅展示已更新链接的资源，部分资源可能仍在更新中。</div>' +
+          groupQrHtml() + '</div>';
         resultsEl.innerHTML = ask;
         return;
       }
@@ -670,8 +703,9 @@ var initQ = urlParams.get('q');
 var initType = urlParams.get('type');
 var initPlayer = urlParams.get('player_count');
 var initGenre = urlParams.get('genre');
-// 子标签深链参数（兼容旧参数名 hobby/reading/ebook）
-var initChild = urlParams.get('child') || urlParams.get('hobby') || urlParams.get('reading') || urlParams.get('ebook') || '';
+var initPage = Math.max(1, parseInt(urlParams.get('page') || '1', 10) || 1);
+// 子标签深链参数（兼容旧参数名 keywords/hobby/reading/ebook）
+var initChild = urlParams.get('child') || urlParams.get('keywords') || urlParams.get('hobby') || urlParams.get('reading') || urlParams.get('ebook') || '';
 
 if (initQ) {
   document.getElementById('searchInput').value = initQ;
@@ -682,6 +716,7 @@ if (initType) {
   if (initPlayer) currentPlayer = initPlayer;
   if (initGenre) currentGenre = initGenre;
 }
+currentPage = initPage;
 
 function setActiveByKey(sel, key, val) {
   document.querySelectorAll(sel).forEach(function(t) {
@@ -719,7 +754,32 @@ function loadTaxonomy(done) {
 }
 
 loadTaxonomy(function() {
-  if (initQ || currentType) doSearch(initQ || '');
+  if (initQ || currentType || initPage > 1) doSearch(initQ || '', 'replace');
+});
+
+function applyStateFromUrl() {
+  var p = new URLSearchParams(window.location.search);
+  var q = p.get('q') || '';
+  currentType = p.get('type') || '';
+  currentPlayer = p.get('player_count') || '全部';
+  currentGenre = p.get('genre') || '全部';
+  currentChild = p.get('child') || p.get('keywords') || p.get('hobby') || p.get('reading') || p.get('ebook') || '全部';
+  currentPage = Math.max(1, parseInt(p.get('page') || '1', 10) || 1);
+  document.getElementById('searchInput').value = q;
+  if (!childrenOf(currentType).length) currentChild = '全部';
+  renderTabs();
+  renderChildRows();
+  syncSubRows();
+  if (currentType === '剧本杀') {
+    setActiveByKey('[data-player]', 'player', currentPlayer);
+    setActiveByKey('[data-genre]', 'genre', currentGenre);
+  }
+  return q;
+}
+
+window.addEventListener('popstate', function() {
+  var q = applyStateFromUrl();
+  doSearch(q, 'none');
 });
 
 var quotes = [
