@@ -421,7 +421,9 @@ function loadDeadList() {
       items.map(function(item) {
         var badge = item.link_status === 'dead'
           ? '<span class="status-badge status-rejected">已失效（已下架）</span>'
-          : '<span class="status-badge status-pending">疑似失效（仍上架）</span>';
+          : (Number(item.is_active) === 1
+            ? '<span class="status-badge status-pending">疑似失效（仍上架）</span>'
+            : '<span class="status-badge status-rejected">疑似失效（已下架，待更新）</span>');
         return '<div class="dead-card" id="dead-' + item.id + '">' +
           '<div class="dead-head"><span class="dead-title">#' + item.id + ' ' + esc(item.title) + '</span>' + badge + '</div>' +
           '<div class="dead-meta">类型：' + esc(item.type || '-') +
