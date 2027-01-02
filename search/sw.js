@@ -1,4 +1,4 @@
-const CACHE_NAME = 'search-' + new Date().toISOString().slice(0, 10);
+const CACHE_NAME = 'search-v2-' + new Date().toISOString().slice(0, 10);
 const STATIC_ASSETS = [
   '/search/',
   '/search/manifest.json',
@@ -31,6 +31,20 @@ self.addEventListener('fetch', event => {
     return;
   }
   
+  // 页面导航使用网络优先，保证搜索页更新后立即生效，离线回退缓存
+  if (event.request.mode === 'navigate') {
+    event.respondWith(
+      fetch(event.request).then(response => {
+        if (response.ok) {
+          const clone = response.clone();
+          caches.open(CACHE_NAME).then(cache => cache.put(event.request, clone));
+        }
+        return response;
+      }).catch(() => caches.match(event.request))
+    );
+    return;
+  }
+
   // 静态资源（logo等）长期缓存
   // 其他资源用stale-while-revalidate策略
   event.respondWith(

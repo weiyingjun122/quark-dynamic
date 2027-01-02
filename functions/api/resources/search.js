@@ -2,6 +2,29 @@
 // GET /api/resources/search?q=关键词&type=类型&player_count=人数&genre=类型&keywords=子标签&page=1&limit=20
 import { getTaxonomy, childrenMapOf } from './_types.js';
 
+const CACHE_TTL = 30 * 1000;
+const resultCache = new Map();
+
+function cacheGet(key) {
+  const hit = resultCache.get(key);
+  if (!hit) return null;
+  if (Date.now() - hit.at > CACHE_TTL) {
+    resultCache.delete(key);
+    return null;
+  }
+  return hit.value;
+}
+
+function cacheSet(key, value) {
+  if (resultCache.size >= 200) {
+    const first = resultCache.keys().next().value;
+    resultCache.delete(first);
+  }
+  resultCache.set(key, { at: Date.now(), value });
+}
+
+const RESPONSE_HEADERS = { 'Cache-Control': 'public, max-age=15, stale-while-revalidate=30' };
+
 export async function onRequestGet(context) {
   const { env, request } = context;
 
@@ -20,6 +43,12 @@ export async function onRequestGet(context) {
 
   function escapeLike(s) {
     return String(s).replace(/[\\%_]/g, '\\$&');
+  }
+
+  const cacheKey = url.pathname + url.search;
+  const cached = cacheGet(cacheKey);
+  if (cached) {
+    return Response.json(cached, { headers: { ...RESPONSE_HEADERS, 'X-Cache': 'HIT' } });
   }
 
   try {
@@ -58,9 +87,13 @@ export async function onRequestGet(context) {
       params.push(genre);
     }
 
+    const baseConditions = conditions.slice();
+    const baseParams = params.slice();
+    let terms = [];
+
     if (q) {
       // 空格/逗号分隔多个关键词，按 AND 匹配标题或关键词，最多 8 个词
-      const terms = q.split(/[\s,，、]+/).map(function (t) { return t.trim(); }).filter(Boolean).slice(0, 8);
+      terms = q.split(/[\s,，、]+/).map(function (t) { return t.trim(); }).filter(Boolean).slice(0, 8);
       for (const term of terms) {
         const like = `%${escapeLike(term)}%`;
         conditions.push("(title LIKE ? ESCAPE '\\' OR keywords LIKE ? ESCAPE '\\')");
@@ -93,14 +126,44 @@ export async function onRequestGet(context) {
     );
     results = await stmt.bind(...params, ...orderParams, limit, offset).all();
 
-    return Response.json({
+    // 无结果时给出相近/部分匹配的搜索建议
+    let suggestions = [];
+    if (total === 0 && terms.length > 0) {
+      try {
+        const orClause = terms.map(function () {
+          return "(title LIKE ? ESCAPE '\\' OR keywords LIKE ? ESCAPE '\\')";
+        }).join(' OR ');
+        const sugParams = baseParams.slice();
+        terms.forEach(function (term) {
+          const like = `%${escapeLike(term)}%`;
+          sugParams.push(like, like);
+        });
+        const sugRows = await env.RESOURCES_DB.prepare(
+          `SELECT title FROM resources WHERE ${baseConditions.join(' AND ')} AND (${orClause}) ` +
+          "ORDER BY view_count DESC, created_at DESC LIMIT 30"
+        ).bind(...sugParams).all();
+        const seen = new Set();
+        for (const r of (sugRows && sugRows.results) || []) {
+          const t = String(r.title || '').trim();
+          if (!t || seen.has(t)) continue;
+          seen.add(t);
+          suggestions.push(t);
+          if (suggestions.length >= 5) break;
+        }
+      } catch (e) {}
+    }
+
+    const payload = {
       success: true,
       results: results.results || [],
       total,
       page,
       limit,
-      totalPages: Math.ceil(total / limit)
-    });
+      totalPages: Math.ceil(total / limit),
+      suggestions
+    };
+    cacheSet(cacheKey, payload);
+    return Response.json(payload, { headers: { ...RESPONSE_HEADERS, 'X-Cache': 'MISS' } });
 
   } catch (err) {
     return Response.json({ success: false, error: '搜索失败', results: [] }, { status: 500 });

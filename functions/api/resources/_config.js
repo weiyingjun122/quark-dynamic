@@ -74,3 +74,38 @@ export async function setResourceStatus(env, available, message) {
   invalidateResourceStatus();
   return { available: !!available, message: msg };
 }
+
+// 通用站点配置读写（企业微信 webhook 等）
+export async function getSiteConfig(env, key, fallback) {
+  try {
+    const row = await env.RESOURCES_DB.prepare(
+      'SELECT value FROM site_config WHERE key = ?'
+    ).bind(key).first();
+    if (row && row.value !== undefined && row.value !== null) return row.value;
+  } catch (e) {
+    // 表不存在时自动建表后重试
+    try {
+      await ensureConfigTable(env);
+      const row = await env.RESOURCES_DB.prepare(
+        'SELECT value FROM site_config WHERE key = ?'
+      ).bind(key).first();
+      if (row && row.value !== undefined && row.value !== null) return row.value;
+    } catch (e2) {}
+  }
+  return fallback;
+}
+
+export async function setSiteConfig(env, key, value) {
+  await ensureConfigTable(env);
+  await env.RESOURCES_DB.prepare(
+    "INSERT INTO site_config (key, value, updated_at) VALUES (?, ?, datetime('now')) " +
+    "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')"
+  ).bind(key, String(value === undefined || value === null ? '' : value)).run();
+}
+
+export async function getWecomWebhook(env) {
+  const fromEnv = env && env.WECOM_WEBHOOK ? String(env.WECOM_WEBHOOK).trim() : '';
+  if (fromEnv) return fromEnv;
+  const fromDb = await getSiteConfig(env, 'wecom_webhook', '');
+  return String(fromDb || '').trim();
+}

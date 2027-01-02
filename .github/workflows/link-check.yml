@@ -1,0 +1,25 @@
+name: Resource Link Health Check
+
+on:
+  schedule:
+    # 每天北京时间 06:00（UTC 22:00）巡检已上架资源链接
+    - cron: '0 22 * * *'
+  workflow_dispatch:
+
+jobs:
+  check-links:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Check links
+        env:
+          SITE_BASE: https://www.weiyingjun.top
+          ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
+        run: node scripts/check-links-remote.mjs

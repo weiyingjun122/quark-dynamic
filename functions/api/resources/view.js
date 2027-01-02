@@ -1,5 +1,7 @@
 // functions/api/resources/view.js
 // POST /api/resources/view - 增加资源浏览次数（共享搜索次数限制）
+import { ensureQuotaTables } from './_quota.js';
+
 let visitsReady = false;
 
 async function ensureVisitsTable(env) {
@@ -86,54 +88,67 @@ export async function onRequestPost(context) {
 
   try {
     await ensureVisitsTable(env);
+    await ensureQuotaTables(env);
 
-    // 查询今日已用次数
-    const used = await env.RESOURCES_DB.prepare(
-      'SELECT search_count FROM search_limits WHERE identifier = ? AND date = ?'
-    ).bind(identifier, today).first();
+    const placeholder = '1970-01-01 00:00:00';
+    await env.RESOURCES_DB.prepare(
+      'INSERT OR IGNORE INTO resource_visits (identifier, resource_id, last_viewed_at) VALUES (?, ?, ?)'
+    ).bind(identifier, id, placeholder).run();
 
-    const usedCount = used?.search_count || 0;
+    // 原子抢占本次 10 分钟窗口：并发双击只有一个请求能推进时间
+    const claim = await env.RESOURCES_DB.prepare(
+      "UPDATE resource_visits SET last_viewed_at = datetime('now') " +
+      "WHERE identifier = ? AND resource_id = ? AND last_viewed_at <= datetime('now', '-10 minutes')"
+    ).bind(identifier, id).run();
+    const claimed = !!(claim && claim.meta && claim.meta.changes > 0);
 
-    // 同一标识 10 分钟内重复获取同一资源，不重复扣每日次数
-    const recent = await env.RESOURCES_DB.prepare(
-      "SELECT 1 AS hit FROM resource_visits WHERE identifier = ? AND resource_id = ? AND last_viewed_at > datetime('now', '-10 minutes')"
-    ).bind(identifier, id).first();
+    if (!claimed) {
+      const usedRow = await env.RESOURCES_DB.prepare(
+        'SELECT search_count FROM quota_daily WHERE identifier = ? AND date = ?'
+      ).bind(identifier, today).first();
+      const remaining = Math.max(0, maxLimit - (usedRow?.search_count || 0));
+      await env.RESOURCES_DB.prepare(
+        "UPDATE resources SET view_count = view_count + 1 WHERE id = ? AND status = 'approved' AND is_active = 1"
+      ).bind(id).run();
+      return Response.json({ success: true, remaining, limit: maxLimit, duplicate: true });
+    }
 
-    if (!recent && usedCount >= maxLimit) {
+    await env.RESOURCES_DB.prepare(
+      'INSERT OR IGNORE INTO quota_daily (identifier, date, search_count) VALUES (?, ?, 0)'
+    ).bind(identifier, today).run();
+
+    // 原子扣次数：次数已达上限时 changes = 0
+    const consume = await env.RESOURCES_DB.prepare(
+      'UPDATE quota_daily SET search_count = search_count + 1 ' +
+      'WHERE identifier = ? AND date = ? AND search_count < ?'
+    ).bind(identifier, today, maxLimit).run();
+    const charged = !!(consume && consume.meta && consume.meta.changes > 0);
+
+    if (!charged) {
+      // 次数不足，撤销刚才占用，避免下次误判为 10 分钟内重复访问
+      await env.RESOURCES_DB.prepare(
+        'UPDATE resource_visits SET last_viewed_at = ? WHERE identifier = ? AND resource_id = ?'
+      ).bind(placeholder, identifier, id).run();
       return Response.json({
         success: false,
         error: 'rate_limited',
         message: isLogged ? '今日使用次数已用完' : '未登录用户每日限用' + DAILY_LIMIT_UNLOGGED + '次，请登录获取更多次数',
-        remaining: 0
+        remaining: 0,
+        limit: maxLimit
       }, { status: 429 });
     }
-
-    // 更新次数（重复访问不扣次数）
-    if (!recent) {
-      if (used) {
-        await env.RESOURCES_DB.prepare(
-          'UPDATE search_limits SET search_count = search_count + 1 WHERE identifier = ? AND date = ?'
-        ).bind(identifier, today).run();
-      } else {
-        await env.RESOURCES_DB.prepare(
-          'INSERT INTO search_limits (identifier, date, search_count) VALUES (?, ?, 1)'
-        ).bind(identifier, today).run();
-      }
-    }
-
-    await env.RESOURCES_DB.prepare(
-      "INSERT INTO resource_visits (identifier, resource_id, last_viewed_at) VALUES (?, ?, datetime('now')) " +
-      "ON CONFLICT(identifier, resource_id) DO UPDATE SET last_viewed_at = datetime('now')"
-    ).bind(identifier, id).run();
 
     // 增加资源浏览次数
     await env.RESOURCES_DB.prepare(
       "UPDATE resources SET view_count = view_count + 1 WHERE id = ? AND status = 'approved' AND is_active = 1"
     ).bind(id).run();
 
-    const remaining = Math.max(0, maxLimit - usedCount - (recent ? 0 : 1));
+    const usedRow = await env.RESOURCES_DB.prepare(
+      'SELECT search_count FROM quota_daily WHERE identifier = ? AND date = ?'
+    ).bind(identifier, today).first();
+    const remaining = Math.max(0, maxLimit - (usedRow?.search_count || 0));
 
-    return Response.json({ success: true, remaining, limit: maxLimit, duplicate: !!recent });
+    return Response.json({ success: true, remaining, limit: maxLimit, duplicate: false });
 
   } catch (err) {
     return Response.json({ success: false, error: '记录失败' });

@@ -77,6 +77,25 @@ body{font-family:"Microsoft YaHei",-apple-system,Arial,sans-serif;background:#f5
 
 .empty{text-align:center;padding:60px 20px;color:#94a3b8}
 .loading{text-align:center;padding:40px;color:#94a3b8}
+.panel{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 14px;margin-bottom:14px;background:#fff;border:1px solid #e2e8f0;border-radius:10px;font-size:13px;color:#475569}
+.panel input{flex:1;min-width:200px;padding:7px 10px;border:1px solid #e2e8f0;border-radius:7px;font-size:13px;outline:none}
+.panel input:focus{border-color:#2563eb}
+.btn-primary{background:#2563eb;color:#fff}
+.btn-primary:hover{background:#1d4ed8}
+.btn-soft{background:#eff6ff;color:#2563eb}
+.mini-input{padding:6px 8px;border:1px solid #e2e8f0;border-radius:6px;font-size:12px;flex:1;min-width:180px;outline:none}
+.mini-input:focus{border-color:#2563eb}
+.dead-card{background:#fff;border-radius:12px;padding:16px;margin-bottom:12px;box-shadow:0 2px 8px rgba(0,0,0,.04)}
+.dead-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.dead-title{font-size:15px;color:#1f2d3d;font-weight:500;word-break:break-word}
+.dead-meta{font-size:12px;color:#94a3b8;margin-bottom:6px;line-height:1.6}
+.dead-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:10px}
+.dup-card{background:#fff;border-radius:12px;padding:16px;margin-bottom:12px;box-shadow:0 2px 8px rgba(0,0,0,.04)}
+.dup-head{font-size:13px;color:#64748b;margin-bottom:10px}
+.dup-item{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:10px 0;border-top:1px dashed #eef2f7}
+.dup-info{min-width:0;flex:1}
+.dup-title{font-size:14px;color:#1f2d3d;font-weight:500;word-break:break-word}
+.dup-meta{font-size:12px;color:#94a3b8;margin-top:3px;word-break:break-all}
 
 .toast{position:fixed;left:50%;bottom:40px;transform:translateX(-50%);background:rgba(0,0,0,.8);color:#fff;padding:10px 22px;border-radius:8px;font-size:14px;z-index:1000;opacity:0;pointer-events:none;transition:opacity .2s}
 .toast.show{opacity:1}
@@ -98,15 +117,25 @@ body{font-family:"Microsoft YaHei",-apple-system,Arial,sans-serif;background:#f5
     </div>
   </div>
   <div class="container">
-    <div id="resourceStatusPanel" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px;margin-bottom:14px;background:#fff;border:1px solid #e2e8f0;border-radius:10px;font-size:13px;color:#475569">
+    <div id="resourceStatusPanel" class="panel">
       <span>资源获取入口：<b id="resStatusText">加载中...</b></span>
-      <input id="resMaintenanceMessage" placeholder="维护提示文案" maxlength="200" style="flex:1;min-width:220px;padding:7px 10px;border:1px solid #e2e8f0;border-radius:7px;font-size:13px">
-      <button class="btn" style="background:#2563eb;color:#fff" onclick="toggleResourceStatus()">切换状态</button>
+      <input id="resMaintenanceMessage" placeholder="维护提示文案" maxlength="200" style="min-width:200px">
+      <button class="btn btn-primary" onclick="toggleResourceStatus()">切换状态</button>
+    </div>
+    <div class="panel">
+      <span>企业微信失效提醒：<b id="wecomStatus">加载中...</b></span>
+      <input id="wecomWebhook" type="password" placeholder="粘贴企业微信机器人 Webhook（留空不修改）" autocomplete="off">
+      <button class="btn btn-primary" onclick="saveWecom()">保存</button>
+      <button class="btn btn-soft" onclick="testWecom()">发送测试</button>
+      <button class="btn btn-approve" id="checkLinksBtn" onclick="checkLinks()">检测失效链接</button>
+      <span id="checkProgress" style="font-size:12px;color:#64748b"></span>
     </div>
     <div class="toolbar">
       <div class="tab active" data-status="pending" onclick="switchTab(this)">待审核 <span class="count" id="tabPending">0</span></div>
       <div class="tab" data-status="approved" onclick="switchTab(this)">已通过 <span class="count" id="tabApproved">0</span></div>
       <div class="tab" data-status="rejected" onclick="switchTab(this)">已拒绝 <span class="count" id="tabRejected">0</span></div>
+      <div class="tab" data-status="dead" onclick="switchTab(this)">失效待更新 <span class="count" id="tabDead">0</span></div>
+      <div class="tab" data-status="duplicates" onclick="switchTab(this)">重复检测</div>
       <div class="tab" data-status="types" onclick="switchTab(this)">分类管理</div>
     </div>
     <div id="typesView" style="display:none">
@@ -176,7 +205,76 @@ function loadResourceStatus() {
     el.textContent = resourceStatusAvailable ? '正常开放' : '维护中（已关闭获取入口）';
     el.style.color = resourceStatusAvailable ? '#16a34a' : '#dc2626';
     document.getElementById('resMaintenanceMessage').value = d.message || '';
+    var ws = document.getElementById('wecomStatus');
+    if (ws) {
+      ws.textContent = d.wecom_configured ? '已配置' : '未配置';
+      ws.style.color = d.wecom_configured ? '#16a34a' : '#dc2626';
+    }
   }).catch(function() {});
+}
+
+function saveWecom() {
+  var input = document.getElementById('wecomWebhook');
+  var webhook = input.value.trim();
+  if (!webhook) { toast('请粘贴企业微信机器人 Webhook'); return; }
+  fetch('/api/resources/admin', {
+    method: 'POST',
+    headers: { 'Authorization': 'Bearer ' + adminToken, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'set_wecom_webhook', webhook: webhook })
+  }).then(function(r) { return r.json(); }).then(function(d) {
+    if (!d.success) { toast(d.error || '保存失败'); return; }
+    toast(d.message || '已保存');
+    input.value = '';
+    loadResourceStatus();
+  }).catch(function() { toast('网络错误'); });
+}
+
+function testWecom() {
+  fetch('/api/resources/admin', {
+    method: 'POST',
+    headers: { 'Authorization': 'Bearer ' + adminToken, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'send_wecom_test' })
+  }).then(function(r) { return r.json(); }).then(function(d) {
+    toast(d.success ? (d.message || '测试消息已发送') : (d.error || '发送失败'));
+  }).catch(function() { toast('网络错误'); });
+}
+
+async function checkLinks() {
+  var btn = document.getElementById('checkLinksBtn');
+  var prog = document.getElementById('checkProgress');
+  if (btn.disabled) return;
+  if (!confirm('将依次检测当前所有已上架资源的链接有效性，连续 2 次失效会自动下架并通过企业微信提醒。是否开始？')) return;
+  btn.disabled = true;
+  var cursor = 0, total = 0, dead = 0, errors = 0, skipped = 0, hasMore = true, rounds = 0;
+  try {
+    while (hasMore && rounds < 300) {
+      rounds++;
+      prog.textContent = '检测中：已检测 ' + total + ' 条，新下架 ' + dead + ' 条...';
+      var r = await fetch('/api/resources/admin', {
+        method: 'POST',
+        headers: { 'Authorization': 'Bearer ' + adminToken, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'check_links', cursor: cursor, limit: 30 })
+      });
+      var d = await r.json();
+      if (!d.success) throw new Error(d.error || '检测失败');
+      total += d.checked || 0;
+      dead += (d.newlyDead || []).length;
+      errors += d.errors || 0;
+      skipped += d.skipped || 0;
+      cursor = d.lastId || cursor;
+      hasMore = !!d.hasMore;
+    }
+    prog.textContent = '检测完成：共 ' + total + ' 条，新下架失效 ' + dead + ' 条，检测异常 ' + errors + ' 条' + (skipped ? '，跳过非夸克 ' + skipped + ' 条' : '');
+    toast('检测完成：新下架失效 ' + dead + ' 条');
+    loadCounts();
+    if (currentStatus === 'dead') loadDeadList();
+    else if (currentStatus === 'approved' || currentStatus === 'pending' || currentStatus === 'rejected') loadList(currentStatus);
+  } catch (e) {
+    prog.textContent = '检测中断：' + (e.message || '网络错误');
+    toast('检测失败');
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 function toggleResourceStatus() {
@@ -214,6 +312,16 @@ function switchTab(el) {
     document.getElementById('list').style.display = 'none';
     document.getElementById('typesView').style.display = '';
     loadTypes();
+  } else if (currentStatus === 'duplicates') {
+    document.getElementById('batchBar').classList.remove('show');
+    document.getElementById('typesView').style.display = 'none';
+    document.getElementById('list').style.display = '';
+    loadDuplicates();
+  } else if (currentStatus === 'dead') {
+    document.getElementById('batchBar').classList.remove('show');
+    document.getElementById('typesView').style.display = 'none';
+    document.getElementById('list').style.display = '';
+    loadDeadList();
   } else {
     document.getElementById('typesView').style.display = 'none';
     document.getElementById('list').style.display = '';
@@ -221,9 +329,23 @@ function switchTab(el) {
   }
 }
 
+function loadCounts() {
+  ['pending', 'approved', 'rejected', 'dead'].forEach(function(s) {
+    fetch('/api/resources/admin?status=' + s + '&limit=1', {
+      headers: { 'Authorization': 'Bearer ' + adminToken }
+    }).then(function(r) { return r.json(); }).then(function(d) {
+      if (!d.success) return;
+      var tab = document.getElementById('tab' + cap(s));
+      if (tab) tab.textContent = d.total || 0;
+      if (s === 'pending') document.getElementById('pendingCount').textContent = d.total || 0;
+    }).catch(function(){});
+  });
+}
+
 function loadList(status) {
   var listEl = document.getElementById('list');
   listEl.innerHTML = '<div class="loading">加载中...</div>';
+  loadCounts();
 
   fetch('/api/resources/admin?status=' + status, {
     headers: { 'Authorization': 'Bearer ' + adminToken }
@@ -233,16 +355,6 @@ function loadList(status) {
       return;
     }
     var items = data.results || [];
-
-    // 加载所有状态计数
-    ['pending', 'approved', 'rejected'].forEach(function(s) {
-      fetch('/api/resources/admin?status=' + s + '&limit=1', {
-        headers: { 'Authorization': 'Bearer ' + adminToken }
-      }).then(function(r) { return r.json(); }).then(function(d) {
-        if (d.success) document.getElementById('tab' + cap(s)).textContent = d.total || 0;
-        if (s === 'pending') document.getElementById('pendingCount').textContent = d.total || 0;
-      }).catch(function(){});
-    });
 
     if (items.length === 0) {
       listEl.innerHTML = '<div class="empty">暂无' + statusLabel(status) + '的资源</div>';
@@ -272,6 +384,134 @@ function loadList(status) {
   }).catch(function(e) {
     listEl.innerHTML = '<div class="empty">网络错误: ' + esc(e.message) + '</div>';
   });
+}
+
+function fmtTime(s) {
+  return s ? String(s).substring(0, 16).replace('T', ' ') : '-';
+}
+
+function loadDeadList() {
+  var listEl = document.getElementById('list');
+  listEl.innerHTML = '<div class="loading">加载中...</div>';
+  loadCounts();
+  fetch('/api/resources/admin?list=dead&limit=100', {
+    headers: { 'Authorization': 'Bearer ' + adminToken }
+  }).then(function(r) { return r.json(); }).then(function(data) {
+    if (!data.success) {
+      listEl.innerHTML = '<div class="empty">' + esc(data.error || '加载失败') + '</div>';
+      return;
+    }
+    var items = data.results || [];
+    if (items.length === 0) {
+      listEl.innerHTML = '<div class="empty">暂无失效待更新资源</div>';
+      return;
+    }
+    listEl.innerHTML = '<div style="font-size:12px;color:#94a3b8;margin-bottom:10px">共 ' + (data.total || items.length) + ' 条待处理：连续 2 次检测失效会自动下架并提醒</div>' +
+      items.map(function(item) {
+        var badge = item.link_status === 'dead'
+          ? '<span class="status-badge status-rejected">已失效（已下架）</span>'
+          : '<span class="status-badge status-pending">疑似失效（仍上架）</span>';
+        return '<div class="dead-card" id="dead-' + item.id + '">' +
+          '<div class="dead-head"><span class="dead-title">#' + item.id + ' ' + esc(item.title) + '</span>' + badge + '</div>' +
+          '<div class="dead-meta">类型：' + esc(item.type || '-') +
+            ' · 连续失败：' + (item.fail_count || 0) + ' 次' +
+            ' · 用户反馈：' + (item.link_report_count || 0) + ' 次' +
+            ' · 最后检测：' + esc(fmtTime(item.last_checked_at)) +
+            (item.dead_at ? ' · 下架时间：' + esc(fmtTime(item.dead_at)) : '') + '</div>' +
+          (item.last_error ? '<div class="dead-meta">原因：' + esc(item.last_error) + '</div>' : '') +
+          '<a class="card-link" href="' + esc(item.link) + '" target="_blank" rel="noopener">' + esc(item.link) + '</a>' +
+          '<div class="dead-actions">' +
+            '<input class="mini-input" id="replace-' + item.id + '" placeholder="粘贴新的有效链接（https://...）">' +
+            '<button class="btn btn-approve" onclick="replaceLink(' + item.id + ')">替换并恢复</button>' +
+            '<button class="btn btn-soft" onclick="ignoreLink(' + item.id + ')">忽略</button>' +
+            '<button class="btn btn-delete" onclick="deleteItem(' + item.id + ')">删除</button>' +
+          '</div>' +
+        '</div>';
+      }).join('');
+  }).catch(function(e) {
+    listEl.innerHTML = '<div class="empty">网络错误: ' + esc(e.message) + '</div>';
+  });
+}
+
+function replaceLink(id) {
+  var input = document.getElementById('replace-' + id);
+  var link = input ? input.value.trim() : '';
+  if (!link) { toast('请粘贴新链接'); return; }
+  if (!/^https?:\/\//i.test(link)) { toast('链接需以 http:// 或 https:// 开头'); return; }
+  fetch('/api/resources/admin', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + adminToken },
+    body: JSON.stringify({ action: 'replace_link', id: id, link: link })
+  }).then(function(r) { return r.json(); }).then(function(data) {
+    if (!data.success) { toast(data.error || '替换失败'); return; }
+    toast(data.message || '链接已替换并恢复');
+    loadDeadList();
+  }).catch(function() { toast('网络错误'); });
+}
+
+function ignoreLink(id) {
+  if (!confirm('忽略该资源并保持下架？')) return;
+  fetch('/api/resources/admin', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + adminToken },
+    body: JSON.stringify({ action: 'ignore_link', id: id })
+  }).then(function(r) { return r.json(); }).then(function(data) {
+    if (!data.success) { toast(data.error || '操作失败'); return; }
+    toast(data.message || '已忽略');
+    loadDeadList();
+  }).catch(function() { toast('网络错误'); });
+}
+
+function loadDuplicates() {
+  var listEl = document.getElementById('list');
+  listEl.innerHTML = '<div class="loading">正在检测重复资源...</div>';
+  fetch('/api/resources/admin?list=duplicates', {
+    headers: { 'Authorization': 'Bearer ' + adminToken }
+  }).then(function(r) { return r.json(); }).then(function(data) {
+    if (!data.success) {
+      listEl.innerHTML = '<div class="empty">' + esc(data.error || '检测失败') + '</div>';
+      return;
+    }
+    var groups = data.groups || [];
+    if (groups.length === 0) {
+      listEl.innerHTML = '<div class="empty">未发现重复的启用资源（当前启用 ' + (data.activeCount || 0) + ' 条）</div>';
+      return;
+    }
+    var head = '<div style="font-size:12px;color:#94a3b8;margin-bottom:10px">当前启用 ' + (data.activeCount || 0) + ' 条，发现 ' + groups.length + ' 组重复资源（按链接 / 标题归一化检测）</div>';
+    listEl.innerHTML = head + groups.map(function(g) {
+      var idsCsv = g.items.map(function(x) { return x.id; }).join(',');
+      var reason = g.reason === 'link' ? '相同链接' : '标题相似';
+      return '<div class="dup-card">' +
+        '<div class="dup-head">重复组 · ' + reason + ' · 共 ' + g.items.length + ' 条</div>' +
+        g.items.map(function(it) {
+          return '<div class="dup-item">' +
+            '<div class="dup-info">' +
+              '<div class="dup-title">#' + it.id + ' ' + esc(it.title) + '</div>' +
+              '<div class="dup-meta">' + esc(it.type || '其他') + ' · ' + (it.view_count || 0) + ' 次查看 · ' + esc(it.link) + '</div>' +
+            '</div>' +
+            '<button class="btn btn-primary" onclick="mergeGroup(' + it.id + ',\'' + idsCsv + '\')">保留此条并停用其他</button>' +
+          '</div>';
+        }).join('') +
+      '</div>';
+    }).join('');
+  }).catch(function(e) {
+    listEl.innerHTML = '<div class="empty">网络错误: ' + esc(e.message) + '</div>';
+  });
+}
+
+function mergeGroup(keepId, idsCsv) {
+  var ids = String(idsCsv).split(',').map(function(x) { return parseInt(x, 10); }).filter(Number.isFinite);
+  if (!confirm('保留 #' + keepId + '，并停用其余 ' + (ids.length - 1) + ' 条重复资源？')) return;
+  fetch('/api/resources/admin', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + adminToken },
+    body: JSON.stringify({ action: 'merge_duplicates', keepId: keepId, ids: ids })
+  }).then(function(r) { return r.json(); }).then(function(data) {
+    if (!data.success) { toast(data.error || '合并失败'); return; }
+    toast(data.message || '已合并');
+    loadDuplicates();
+    loadCounts();
+  }).catch(function() { toast('网络错误'); });
 }
 
 function toggleSelect(id, cb) {
@@ -385,7 +625,8 @@ function deleteItem(id) {
   }).then(function(r) { return r.json(); }).then(function(data) {
     if (data.success) {
       toast('已删除');
-      loadList(currentStatus);
+      if (currentStatus === 'dead') loadDeadList();
+      else loadList(currentStatus);
     } else {
       toast(data.error || '删除失败');
     }

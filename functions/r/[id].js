@@ -147,6 +147,10 @@ export async function onRequestGet(context) {
         `<p class="get-tip">维护期间暂不提供获取入口，恢复后会第一时间开放。</p>`
       : `<div class="maintenance-card"><b>资源更新中</b><p>该资源链接正在更新，暂不提供获取入口。</p></div>` +
         `<p class="get-tip">链接更新完成后会自动恢复。</p>`;
+  const reportHtml = resourceActive
+    ? `<button id="reportBtn" class="report-btn" type="button" onclick="reportLink(event)">链接失效？点此反馈</button>` +
+      `<p class="report-msg" id="reportMsg"></p>`
+    : '';
 
   const infoRows = [
     ['资源分类', type],
@@ -215,6 +219,10 @@ aside{grid-area:side}
 .get-btn:hover{background:#1d4ed8}
 .get-tip{font-size:12px;color:#94a3b8;line-height:1.7;margin-top:10px}
 .get-msg{font-size:12px;color:#dc2626;line-height:1.6;margin-top:8px;min-height:18px}
+.report-btn{margin-top:14px;padding:7px 12px;border:1px solid #e2e8f0;border-radius:7px;background:#fff;color:#64748b;font-size:12px;cursor:pointer;font-family:inherit}
+.report-btn:hover{border-color:#fca5a5;color:#dc2626}
+.report-btn:disabled{opacity:.6;cursor:default}
+.report-msg{font-size:12px;color:#64748b;line-height:1.6;margin-top:6px;min-height:16px}
 .maintenance-card{background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;padding:14px;color:#9a3412;font-size:13px;line-height:1.7}
 .maintenance-card b{display:block;margin-bottom:4px}
 .faq-item{padding:12px 0;border-bottom:1px dashed #eef2f7}
@@ -280,6 +288,7 @@ aside{grid-area:side}
         <h2>获取资源</h2>
         <p class="get-sub">${isQuark ? '夸克网盘资源' : '第三方网盘资源'}</p>
         ${getHtml}
+        ${reportHtml}
       </div>
     </aside>
 
@@ -397,6 +406,28 @@ function handleGet(e) {
     showGetError('次数校验失败，请稍后重试');
   });
 
+  return false;
+}
+
+function reportLink(e) {
+  if (e) e.preventDefault();
+  var btn = document.getElementById('reportBtn');
+  var msg = document.getElementById('reportMsg');
+  if (!btn || btn.disabled) return false;
+  btn.disabled = true;
+  if (msg) msg.textContent = '正在提交反馈...';
+  fetch('/api/resources/report', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: RESOURCE_ID })
+  }).then(function (r) { return r.json(); }).then(function (data) {
+    if (msg) msg.textContent = (data && data.message) || (data && data.success ? '感谢反馈' : '反馈失败，请稍后重试');
+    btn.textContent = data && data.success ? '已反馈' : '链接失效？点此反馈';
+    if (!data || !data.success) btn.disabled = false;
+  }).catch(function () {
+    if (msg) msg.textContent = '网络异常，请稍后重试';
+    btn.disabled = false;
+  });
   return false;
 }
 

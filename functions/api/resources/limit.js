@@ -1,5 +1,7 @@
 // functions/api/resources/limit.js
 // GET /api/resources/limit - 查询当前剩余次数（不消耗）
+import { ensureQuotaTables } from './_quota.js';
+
 export async function onRequestGet(context) {
   const { env, request } = context;
 
@@ -38,8 +40,9 @@ export async function onRequestGet(context) {
   const maxLimit = isLogged ? (VIP_LIMITS[username] || DAILY_LIMIT_LOGGED) : DAILY_LIMIT_UNLOGGED;
 
   try {
+    await ensureQuotaTables(env);
     const used = await env.RESOURCES_DB.prepare(
-      'SELECT search_count FROM search_limits WHERE identifier = ? AND date = ?'
+      'SELECT search_count FROM quota_daily WHERE identifier = ? AND date = ?'
     ).bind(identifier, today).first();
 
     const usedCount = used?.search_count || 0;

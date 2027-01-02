@@ -1,7 +1,10 @@
 // functions/api/resources/admin.js
 // 管理员操作：审核/删除资源 + 分类配置管理 + 资源访问开关
 import { DEFAULT_TABS, invalidateTypes, ensureTypesTable } from './_types.js';
-import { getResourceStatus, setResourceStatus } from './_config.js';
+import { getResourceStatus, setResourceStatus, getWecomWebhook, setSiteConfig } from './_config.js';
+import { ensureLinkHealthSchema, checkQuarkLink, runLinkCheckBatch, reactivateReplacedLink } from './_linkhealth.js';
+import { sendWecomMarkdown, notifyNewlyDead } from './_notify.js';
+import { findDuplicateGroups } from './_dedupe.js';
 
 function checkAuth(request) {
   const authHeader = request.headers.get('Authorization');
@@ -26,13 +29,67 @@ export async function onRequestGet(context) {
 
   const url = new URL(request.url);
 
-  // 资源访问开关状态
+  // 资源访问开关状态 + 企业微信提醒配置
   if (url.searchParams.get('list') === 'config') {
     try {
       const status = await getResourceStatus(env);
-      return Response.json({ success: true, available: status.available, message: status.message });
+      const webhook = await getWecomWebhook(env);
+      return Response.json({
+        success: true,
+        available: status.available,
+        message: status.message,
+        wecom_configured: !!webhook
+      });
     } catch (e) {
       return Response.json({ success: false, error: '读取配置失败' });
+    }
+  }
+
+  // 失效待更新列表（含疑似失效）
+  if (url.searchParams.get('list') === 'dead' || url.searchParams.get('status') === 'dead') {
+    try {
+      await ensureLinkHealthSchema(env);
+      const deadLimit = Math.min(parseInt(url.searchParams.get('limit') || '100', 10) || 100, 500);
+      const deadPage = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10) || 1);
+      const deadOffset = (deadPage - 1) * deadLimit;
+      const whereDead = "status = 'approved' AND link_status IN ('dead', 'suspect')";
+      const rows = await env.RESOURCES_DB.prepare(
+        "SELECT id, title, link, type, status, is_active, link_status, fail_count, last_checked_at, " +
+        "last_error, dead_at, link_report_count, player_count, genre, view_count " +
+        `FROM resources WHERE ${whereDead} ` +
+        "ORDER BY CASE link_status WHEN 'dead' THEN 0 ELSE 1 END, dead_at DESC, id DESC LIMIT ? OFFSET ?"
+      ).bind(deadLimit, deadOffset).all();
+      const countRow = await env.RESOURCES_DB.prepare(
+        `SELECT COUNT(*) as total FROM resources WHERE ${whereDead}`
+      ).first();
+      return Response.json({
+        success: true,
+        results: rows.results || [],
+        total: (countRow && countRow.total) || 0,
+        page: deadPage
+      });
+    } catch (e) {
+      return Response.json({ success: false, error: '读取失效列表失败' });
+    }
+  }
+
+  // 重复资源检测
+  if (url.searchParams.get('list') === 'duplicates') {
+    try {
+      await ensureLinkHealthSchema(env);
+      const rows = await env.RESOURCES_DB.prepare(
+        "SELECT id, title, type, link, view_count, created_at FROM resources " +
+        "WHERE status = 'approved' AND is_active = 1 ORDER BY id ASC"
+      ).all();
+      const groups = findDuplicateGroups((rows && rows.results) || []);
+      return Response.json({
+        success: true,
+        groups: groups,
+        total: groups.length,
+        activeCount: ((rows && rows.results) || []).length
+      });
+    } catch (e) {
+      return Response.json({ success: false, error: '重复检测失败' });
     }
   }
 
@@ -109,6 +166,116 @@ export async function onRequestPost(context) {
   }
 
   try {
+    // ---- 失效链接批量巡检（后台循环或外部定时任务调用） ----
+    if (action === 'check_links') {
+      const result = await runLinkCheckBatch(env, body.cursor || 0, body.limit || 20);
+      // 顺手清理过期记录，避免巡检/访问记录无限增长
+      try {
+        await env.RESOURCES_DB.prepare(
+          "DELETE FROM resource_visits WHERE last_viewed_at < datetime('now', '-7 days')"
+        ).run();
+      } catch (e) {}
+      try {
+        await env.RESOURCES_DB.prepare(
+          "DELETE FROM resource_reports WHERE created_at < datetime('now', '-90 days')"
+        ).run();
+      } catch (e) {}
+      let notify = null;
+      if (result.newlyDead && result.newlyDead.length > 0) {
+        notify = await notifyNewlyDead(env, result.newlyDead);
+      }
+      return Response.json({
+        success: true,
+        checked: result.checked,
+        deadFound: result.deadFound,
+        errors: result.errors,
+        skipped: result.skipped,
+        newlyDead: result.newlyDead,
+        lastId: result.lastId,
+        hasMore: result.hasMore,
+        notify: notify
+      });
+    }
+
+    // ---- 替换失效资源链接并恢复上架 ----
+    if (action === 'replace_link') {
+      const rid = parseInt(body.id, 10);
+      const newLink = String(body.link || '').trim();
+      if (!Number.isFinite(rid) || !newLink) return err('缺少资源ID或新链接');
+      if (!/^https?:\/\//i.test(newLink)) return err('链接格式错误，需以 http(s):// 开头');
+      if (newLink.length > 1000) return err('链接过长');
+      const row = await env.RESOURCES_DB.prepare(
+        "SELECT id, status FROM resources WHERE id = ?"
+      ).bind(rid).first();
+      if (!row) return err('资源不存在');
+      const check = await checkQuarkLink(newLink);
+      if (check.status === 'dead') {
+        return err('新链接检测未通过：' + (check.reason || '链接无效'));
+      }
+      await reactivateReplacedLink(env, rid, newLink);
+      let msg = '链接已替换并恢复正常';
+      if (check.status === 'error') {
+        msg += '（检测服务暂时异常，未能验证：' + (check.reason || '未知错误') + '）';
+      }
+      return Response.json({ success: true, message: msg, link_status: check.status });
+    }
+
+    // ---- 忽略失效资源（不再出现在待更新列表） ----
+    if (action === 'ignore_link') {
+      const rid = parseInt(body.id, 10);
+      if (!Number.isFinite(rid)) return err('缺少资源ID');
+      await ensureLinkHealthSchema(env);
+      await env.RESOURCES_DB.prepare(
+        "UPDATE resources SET link_status = 'ignored', is_active = 0, updated_at = datetime('now') WHERE id = ?"
+      ).bind(rid).run();
+      return Response.json({ success: true, message: '已忽略并保持下架' });
+    }
+
+    // ---- 企业微信机器人 Webhook 配置 ----
+    if (action === 'set_wecom_webhook') {
+      const webhook = String(body.webhook || '').trim();
+      if (!/^https:\/\/qyapi\.weixin\.qq\.com\/cgi-bin\/webhook\/send\?key=[A-Za-z0-9-]+$/i.test(webhook)) {
+        return err('Webhook 格式不正确，应为 https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...');
+      }
+      await setSiteConfig(env, 'wecom_webhook', webhook);
+      return Response.json({ success: true, message: '企业微信 Webhook 已保存' });
+    }
+
+    if (action === 'send_wecom_test') {
+      const r = await sendWecomMarkdown(
+        env,
+        '## ✅ 企业微信提醒配置成功\n资源失效提醒已接入，检测到资源失效会自动下架并在这里通知。'
+      );
+      if (!r.ok) return err(r.error || '发送失败');
+      return Response.json({ success: true, message: '测试消息已发送' });
+    }
+
+    // ---- 重复资源合并（保留 1 条，停用其余） ----
+    if (action === 'merge_duplicates') {
+      const keepId = parseInt(body.keepId, 10);
+      const ids = (Array.isArray(body.ids) ? body.ids : [])
+        .map(function (x) { return parseInt(x, 10); })
+        .filter(Number.isFinite);
+      if (!Number.isFinite(keepId) || ids.length === 0) return err('缺少参数');
+      const keepRow = await env.RESOURCES_DB.prepare(
+        'SELECT id, is_active FROM resources WHERE id = ?'
+      ).bind(keepId).first();
+      if (!keepRow || Number(keepRow.is_active) !== 1) return err('保留的资源不存在或未启用');
+      const disableIds = Array.from(new Set(ids.filter(function (x) { return x !== keepId; })));
+      if (disableIds.length === 0) return err('请至少选择一条需要停用的重复资源');
+      const stmt = env.RESOURCES_DB.prepare(
+        "UPDATE resources SET is_active = 0, updated_at = datetime('now') WHERE id = ? AND is_active = 1"
+      );
+      await env.RESOURCES_DB.batch(disableIds.map(function (x) { return stmt.bind(x); }));
+      return Response.json({ success: true, message: '已保留 #' + keepId + '，停用 ' + disableIds.length + ' 条重复资源' });
+    }
+
+    // ---- 初始化/补齐新增字段与索引 ----
+    if (action === 'ensure_schema') {
+      await ensureLinkHealthSchema(env);
+      return Response.json({ success: true, message: '数据库结构已更新' });
+    }
+
     // ---- 批量启用/禁用资源 ----
     if (action === 'set_resources_active') {
       const ids = (Array.isArray(body.ids) ? body.ids : [])
