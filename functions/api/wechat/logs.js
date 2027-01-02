@@ -30,6 +30,8 @@ function noteLabel(note, kind) {
     return '事件·' + ev;
   }
   if (n === 'empty non-text') return '非文本消息·无回复';
+  if (n === 'reply non-text tip') return '非文本消息·文字提示';
+  if (n === 'reply empty q') return '空内容·提示重新输入';
   if (n === 'empty q') return '空内容·无回复';
   if (n === 'no db binding') return '数据库未配置';
   if (kind === 'get') return '服务器验证';
