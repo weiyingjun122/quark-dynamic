@@ -214,7 +214,7 @@ export async function runLinkCheckBatch(env, cursor, limit) {
   for (let i = 0; i < rows.length; i++) {
     const result = outcomes[i];
     const ev = evaluateLinkCheck(rows[i], result);
-    if (result.status === 'dead' && ev.link_status === 'dead') deadFound++;
+    if (result.status === 'dead') deadFound++;
     if (result.status === 'error') errors++;
     if (result.status === 'skipped') skipped++;
     if (ev.newlyDead) newlyDead.push({ id: rows[i].id, title: rows[i].title, reason: ev.last_error });
