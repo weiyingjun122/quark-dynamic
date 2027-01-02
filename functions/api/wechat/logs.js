@@ -20,8 +20,10 @@ function noteLabel(note, kind) {
   if (n === 'verify ok') return '服务器验证通过';
   if (n === 'bad signature') return '签名错误';
   if (n === 'reply welcome') return '关注欢迎语';
-  let m = n.match(/^reply news=1 hits=(\d+)$/);
-  if (m) return '图文卡片（候选' + m[1] + '条）';
+  let m = n.match(/^reply news=(\d+) hits=(\d+)$/);
+  if (m) return '图文卡片（回复' + m[1] + '条/候选' + m[2] + '条）';
+  if (m = n.match(/^reply news=1 hits=(\d+)$/)) return '图文卡片（候选' + m[1] + '条）';
+  if (n === 'cached reply') return '重复消息·缓存重放';
   if (n === 'reply text miss') return '未命中·文字引导';
   if (n.startsWith('query error')) return '查询失败';
   if (n.startsWith('empty event=')) {

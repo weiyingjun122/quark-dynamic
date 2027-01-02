@@ -6,7 +6,7 @@ if (!TOKEN) {
   process.exit(1);
 }
 
-async function postCheck(cursor, limit) {
+async function callAdmin(payload) {
   let lastErr = null;
   for (let attempt = 1; attempt <= 4; attempt++) {
     try {
@@ -20,7 +20,7 @@ async function postCheck(cursor, limit) {
             'Content-Type': 'application/json',
             'Authorization': 'Bearer ' + TOKEN
           },
-          body: JSON.stringify({ action: 'check_links', cursor, limit }),
+          body: JSON.stringify(payload),
           signal: controller.signal
         });
       } finally {
@@ -34,7 +34,7 @@ async function postCheck(cursor, limit) {
       return data;
     } catch (e) {
       lastErr = e;
-      console.log(`batch retry ${attempt}/4 failed: ${e && e.message ? e.message : e}`);
+      console.log(`request retry ${attempt}/4 failed: ${e && e.message ? e.message : e}`);
       if (attempt < 4) await new Promise(function (r) { setTimeout(r, 2000 * attempt); });
     }
   }
@@ -51,7 +51,7 @@ async function main() {
 
   while (hasMore && rounds < 500) {
     rounds++;
-    const data = await postCheck(cursor, 30);
+    const data = await callAdmin({ action: 'check_links', cursor, limit: 30 });
     total += data.checked || 0;
     newDead += (data.newlyDead || []).length;
     errors += data.errors || 0;
@@ -60,6 +60,13 @@ async function main() {
     console.log(`batch ${rounds}: checked=${total}, newlyDead=${newDead}, errors=${errors}, cursor=${cursor}, hasMore=${hasMore}`);
   }
   console.log(`done: checked=${total}, newlyDead=${newDead}, errors=${errors}`);
+
+  try {
+    const summary = await callAdmin({ action: 'send_dead_summary' });
+    console.log('summary: ' + (summary.message || 'sent'));
+  } catch (e) {
+    console.log('summary failed: ' + (e && e.message));
+  }
 }
 
 main().catch(function (e) {

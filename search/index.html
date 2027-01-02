@@ -513,9 +513,44 @@ function hideSuggest() {
   box.innerHTML = '';
 }
 
+var hotKeywords = [];
+
+function loadHotKeywords() {
+  fetch('/api/resources/hot-keywords')
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+      if (d && d.success && Array.isArray(d.keywords)) hotKeywords = d.keywords.slice(0, 10);
+    })
+    .catch(function () {});
+}
+
+function suggestItemHtml(kw, icon) {
+  return '<div class="suggest-item" data-kw="' + escapeHtml(kw) + '" onclick="pickSuggestion(this)">' +
+    '<span class="suggest-icon">' + icon + '</span><span>' + escapeHtml(kw) + '</span></div>';
+}
+
+function showDefaultSuggest() {
+  var box = document.getElementById('searchSuggest');
+  if (!box) return;
+  var history = getSearchHistory();
+  var hot = hotKeywords || [];
+  if (!history.length && !hot.length) { hideSuggest(); return; }
+  var html = '';
+  if (history.length) {
+    html += '<div class="suggest-label">搜索历史 <span style="float:right;cursor:pointer;color:#2563eb" onclick="clearSearchHistory();showDefaultSuggest()">清空</span></div>';
+    history.slice(0, 8).forEach(function (kw) { html += suggestItemHtml(kw, '🕘'); });
+  }
+  if (hot.length) {
+    html += '<div class="suggest-label">热门搜索</div>';
+    hot.slice(0, 8).forEach(function (kw) { html += suggestItemHtml(kw, '🔥'); });
+  }
+  box.innerHTML = html;
+  box.classList.add('show');
+}
+
 function showHistorySuggest() {
   var list = getSearchHistory();
-  if (list.length) showSuggestItems(list, '搜索历史', true);
+  if (list.length || (hotKeywords && hotKeywords.length)) showDefaultSuggest();
   else hideSuggest();
 }
 
@@ -695,7 +730,7 @@ function updateLimitBar(remaining, limit) {
     bar.style.background = '#fef2f2';
     bar.style.borderColor = '#fecaca';
     bar.style.color = '#dc2626';
-  } else if (remaining <= 2) {
+  } else if (remaining < limit) {
     icon.textContent = '⚡';
     text.innerHTML = '今日剩余 <b style="color:#d97706;">' + remaining + '</b> 次（共' + limit + '次）';
     bar.style.background = '#fffbeb';
@@ -722,12 +757,13 @@ function loadLimitInfo() {
       }
     })
     .catch(function() {
-      document.getElementById('limitText').textContent = '点击资源消耗次数（未登录3次/登录5次）';
+      document.getElementById('limitText').textContent = '点击资源消耗次数（未登录2次/登录3次）';
       document.getElementById('limitIcon').textContent = '📊';
     });
 }
 
 loadLimitInfo();
+loadHotKeywords();
 
 var RESOURCE_STATUS = { known: false, available: false, message: '正在检查资源状态...' };
 
@@ -953,14 +989,14 @@ document.getElementById('searchInput').addEventListener('input', function() {
   var q = this.value.trim();
   clearTimeout(suggestTimer);
   if (!q) {
-    showHistorySuggest();
+    showDefaultSuggest();
     return;
   }
   suggestTimer = setTimeout(function () { fetchSuggest(q); }, 220);
 });
 
 document.getElementById('searchInput').addEventListener('focus', function() {
-  if (!this.value.trim()) showHistorySuggest();
+  if (!this.value.trim()) showDefaultSuggest();
 });
 
 document.addEventListener('click', function(e) {

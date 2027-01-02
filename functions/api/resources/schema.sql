@@ -57,3 +57,17 @@ CREATE TABLE IF NOT EXISTS resource_reports (
   PRIMARY KEY (resource_id, reporter_key)
 );
 CREATE INDEX IF NOT EXISTS idx_resource_reports_resource ON resource_reports(resource_id);
+
+-- 热门搜索词统计
+CREATE TABLE IF NOT EXISTS search_hot (
+  keyword TEXT PRIMARY KEY,
+  search_count INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT DEFAULT (datetime('now'))
+);
+
+-- 公众号消息回复缓存（微信重试时避免重复回复）
+CREATE TABLE IF NOT EXISTS wechat_msg_cache (
+  msg_id TEXT PRIMARY KEY,
+  response TEXT NOT NULL,
+  created_at TEXT DEFAULT (datetime('now'))
+);

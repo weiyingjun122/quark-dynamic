@@ -480,7 +480,7 @@ document.addEventListener('keydown', function (e) {
   return new Response(html, {
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
-      'Cache-Control': 'public, max-age=60, s-maxage=300, stale-while-revalidate=86400'
+      'Cache-Control': 'public, max-age=30, s-maxage=60, stale-while-revalidate=600'
     }
   });
 }

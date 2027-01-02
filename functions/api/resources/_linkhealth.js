@@ -55,11 +55,29 @@ export async function ensureLinkHealthSchema(env) {
     ).run();
   } catch (e) {}
 
+  try {
+    await db.prepare(
+      'CREATE TABLE IF NOT EXISTS search_hot (' +
+      'keyword TEXT PRIMARY KEY, ' +
+      'search_count INTEGER NOT NULL DEFAULT 0, ' +
+      "updated_at TEXT DEFAULT (datetime('now')))"
+    ).run();
+  } catch (e) {}
+  try {
+    await db.prepare(
+      'CREATE TABLE IF NOT EXISTS wechat_msg_cache (' +
+      'msg_id TEXT PRIMARY KEY, ' +
+      'response TEXT NOT NULL, ' +
+      "created_at TEXT DEFAULT (datetime('now')))"
+    ).run();
+  } catch (e) {}
+
   const indexes = [
     "CREATE INDEX IF NOT EXISTS idx_resources_active_search ON resources(status, is_active, type, view_count DESC)",
     "CREATE INDEX IF NOT EXISTS idx_resources_active_view ON resources(status, is_active, view_count DESC, created_at DESC)",
     "CREATE INDEX IF NOT EXISTS idx_resources_player_genre ON resources(status, is_active, player_count, genre)",
-    "CREATE INDEX IF NOT EXISTS idx_resource_reports_resource ON resource_reports(resource_id)"
+    "CREATE INDEX IF NOT EXISTS idx_resource_reports_resource ON resource_reports(resource_id)",
+    "CREATE INDEX IF NOT EXISTS idx_resources_link_status ON resources(link_status, is_active, status)"
   ];
   for (const sql of indexes) {
     try { await db.prepare(sql).run(); } catch (e) {}
@@ -141,8 +159,10 @@ export function evaluateLinkCheck(row, result) {
   const now = utcNow();
   const active = Number(row.is_active) === 1 ? 1 : 0;
   if (result.status === 'ok') {
+    // 之前因链接失效被下架的资源，重新检测正常后自动恢复上架
+    const restore = (row.link_status === 'dead' || row.link_status === 'suspect') ? 1 : active;
     return {
-      link_status: 'ok', fail_count: 0, is_active: active,
+      link_status: 'ok', fail_count: 0, is_active: restore,
       last_error: '', dead_at: '', last_checked_at: now, newlyDead: false
     };
   }
@@ -189,7 +209,7 @@ export async function runLinkCheckBatch(env, cursor, limit) {
   ).bind(afterId, batchLimit).all();
   const rows = (rowsResp && rowsResp.results) || [];
   if (rows.length === 0) {
-    return { checked: 0, deadFound: 0, errors: 0, skipped: 0, newlyDead: [], lastId: afterId, hasMore: false };
+    return { checked: 0, deadFound: 0, suspectFound: 0, errors: 0, skipped: 0, newlyDead: [], lastId: afterId, hasMore: false };
   }
 
   const outcomes = new Array(rows.length);
@@ -210,11 +230,14 @@ export async function runLinkCheckBatch(env, cursor, limit) {
   );
   const stmts = [];
   const newlyDead = [];
-  let deadFound = 0, errors = 0, skipped = 0;
+  let deadFound = 0, suspectFound = 0, errors = 0, skipped = 0;
   for (let i = 0; i < rows.length; i++) {
     const result = outcomes[i];
     const ev = evaluateLinkCheck(rows[i], result);
-    if (result.status === 'dead') deadFound++;
+    if (result.status === 'dead') {
+      deadFound++;
+      if (ev.link_status === 'suspect') suspectFound++;
+    }
     if (result.status === 'error') errors++;
     if (result.status === 'skipped') skipped++;
     if (ev.newlyDead) newlyDead.push({ id: rows[i].id, title: rows[i].title, reason: ev.last_error });
@@ -228,11 +251,43 @@ export async function runLinkCheckBatch(env, cursor, limit) {
   return {
     checked: rows.length,
     deadFound,
+    suspectFound,
     errors,
     skipped,
     newlyDead,
     lastId: rows[rows.length - 1].id,
     hasMore: rows.length === batchLimit
+  };
+}
+
+// 单条重新检测（后台失效列表使用）
+export async function recheckSingleLink(env, id) {
+  await ensureLinkHealthSchema(env);
+  const db = env.RESOURCES_DB;
+  const row = await db.prepare(
+    "SELECT id, title, link, type, is_active, link_status, fail_count, dead_at " +
+    "FROM resources WHERE id = ? AND status = 'approved'"
+  ).bind(id).first();
+  if (!row) return { success: false, error: '资源不存在' };
+  const result = await checkQuarkLink(row.link);
+  const ev = evaluateLinkCheck(row, result);
+  await db.prepare(
+    "UPDATE resources SET link_status = ?, fail_count = ?, is_active = ?, last_error = ?, " +
+    "dead_at = ?, last_checked_at = ?, updated_at = datetime('now') WHERE id = ?"
+  ).bind(
+    ev.link_status, ev.fail_count, ev.is_active, ev.last_error,
+    ev.dead_at, ev.last_checked_at, row.id
+  ).run();
+  return {
+    success: true,
+    id: row.id,
+    title: row.title,
+    link_status: ev.link_status,
+    fail_count: ev.fail_count,
+    is_active: ev.is_active,
+    last_error: ev.last_error,
+    newlyDead: ev.newlyDead,
+    reason: ev.last_error
   };
 }
 

@@ -25,6 +25,33 @@ function cacheSet(key, value) {
 
 const RESPONSE_HEADERS = { 'Cache-Control': 'public, max-age=15, stale-while-revalidate=30' };
 
+let hotTableReady = false;
+async function ensureHotTable(env) {
+  if (hotTableReady) return;
+  await env.RESOURCES_DB.prepare(
+    'CREATE TABLE IF NOT EXISTS search_hot (' +
+    'keyword TEXT PRIMARY KEY, search_count INTEGER NOT NULL DEFAULT 0, ' +
+    "updated_at TEXT DEFAULT (datetime('now')))"
+  ).run();
+  hotTableReady = true;
+}
+
+function recordSearchKeyword(env, q, context) {
+  if (!q || !env.RESOURCES_DB) return;
+  const keyword = String(q).trim().slice(0, 50);
+  if (!keyword) return;
+  const task = (async function () {
+    await ensureHotTable(env);
+    await env.RESOURCES_DB.prepare(
+      "INSERT INTO search_hot (keyword, search_count, updated_at) VALUES (?, 1, datetime('now')) " +
+      "ON CONFLICT(keyword) DO UPDATE SET search_count = search_count + 1, updated_at = datetime('now')"
+    ).bind(keyword).run();
+  })().catch(function () {});
+  if (context && typeof context.waitUntil === 'function') {
+    try { context.waitUntil(task); return; } catch (e) {}
+  }
+}
+
 export async function onRequestGet(context) {
   const { env, request } = context;
 
@@ -44,6 +71,8 @@ export async function onRequestGet(context) {
   function escapeLike(s) {
     return String(s).replace(/[\\%_]/g, '\\$&');
   }
+
+  if (q && page === 1) recordSearchKeyword(env, q, context);
 
   const cacheKey = url.pathname + url.search;
   const cached = cacheGet(cacheKey);
@@ -166,6 +195,7 @@ export async function onRequestGet(context) {
     return Response.json(payload, { headers: { ...RESPONSE_HEADERS, 'X-Cache': 'MISS' } });
 
   } catch (err) {
+    console.error('[resources/search] 搜索失败:', err && err.message);
     return Response.json({ success: false, error: '搜索失败', results: [] }, { status: 500 });
   }
 }

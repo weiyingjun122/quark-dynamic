@@ -85,36 +85,87 @@ function deferLog(context, env, kind, f) {
   p.catch(function () {});
 }
 
-function replyText(to, from, content) {
-  const xml = '<xml>' +
+// 微信消息 MsgId 缓存：重试时直接返回上次相同回复，避免重复发送
+let msgCacheReady = false;
+async function ensureMsgCache(env) {
+  if (msgCacheReady || !env.RESOURCES_DB) return;
+  await env.RESOURCES_DB.prepare(
+    'CREATE TABLE IF NOT EXISTS wechat_msg_cache (' +
+    'msg_id TEXT PRIMARY KEY, response TEXT NOT NULL, ' +
+    "created_at TEXT DEFAULT (datetime('now')))"
+  ).run();
+  try {
+    await env.RESOURCES_DB.prepare(
+      "DELETE FROM wechat_msg_cache WHERE created_at < datetime('now', '-3 days')"
+    ).run();
+  } catch (e) {}
+  msgCacheReady = true;
+}
+
+async function getCachedReply(env, msgId) {
+  if (!msgId || !env.RESOURCES_DB) return '';
+  try {
+    await ensureMsgCache(env);
+    const row = await env.RESOURCES_DB.prepare(
+      'SELECT response FROM wechat_msg_cache WHERE msg_id = ?'
+    ).bind(msgId).first();
+    return row && row.response ? row.response : '';
+  } catch (e) {
+    return '';
+  }
+}
+
+async function saveCachedReply(env, msgId, xml) {
+  if (!msgId || !env.RESOURCES_DB || !xml) return;
+  try {
+    await ensureMsgCache(env);
+    await env.RESOURCES_DB.prepare(
+      'INSERT INTO wechat_msg_cache (msg_id, response) VALUES (?, ?) ON CONFLICT(msg_id) DO NOTHING'
+    ).bind(msgId, xml).run();
+  } catch (e) {}
+}
+
+function textXml(to, from, content) {
+  return '<xml>' +
     '<ToUserName><![CDATA[' + cdata(to) + ']]></ToUserName>' +
     '<FromUserName><![CDATA[' + cdata(from) + ']]></FromUserName>' +
     '<CreateTime>' + Math.floor(Date.now() / 1000) + '</CreateTime>' +
     '<MsgType><![CDATA[text]]></MsgType>' +
     '<Content><![CDATA[' + cdata(content) + ']]></Content>' +
     '</xml>';
-  return new Response(xml, { headers: { 'Content-Type': 'application/xml; charset=utf-8' } });
 }
 
-function replyNews(to, from, item) {
-  const xml = '<xml>' +
+function newsXml(to, from, items) {
+  const articles = items.map(function (item) {
+    return '<item>' +
+      '<Title><![CDATA[' + cdata(item.title) + ']]></Title>' +
+      '<Description><![CDATA[' + cdata(item.description) + ']]></Description>' +
+      '<PicUrl><![CDATA[' + cdata(item.picUrl) + ']]></PicUrl>' +
+      '<Url><![CDATA[' + cdata(item.url) + ']]></Url>' +
+      '</item>';
+  }).join('');
+  return '<xml>' +
     '<ToUserName><![CDATA[' + cdata(to) + ']]></ToUserName>' +
     '<FromUserName><![CDATA[' + cdata(from) + ']]></FromUserName>' +
     '<CreateTime>' + Math.floor(Date.now() / 1000) + '</CreateTime>' +
     '<MsgType><![CDATA[news]]></MsgType>' +
-    '<ArticleCount>1</ArticleCount>' +
-    '<Articles><item>' +
-    '<Title><![CDATA[' + cdata(item.title) + ']]></Title>' +
-    '<Description><![CDATA[' + cdata(item.description) + ']]></Description>' +
-    '<PicUrl><![CDATA[' + cdata(item.picUrl) + ']]></PicUrl>' +
-    '<Url><![CDATA[' + cdata(item.url) + ']]></Url>' +
-    '</item></Articles>' +
+    '<ArticleCount>' + items.length + '</ArticleCount>' +
+    '<Articles>' + articles + '</Articles>' +
     '</xml>';
+}
+
+function xmlResponse(xml) {
   return new Response(xml, { headers: { 'Content-Type': 'application/xml; charset=utf-8' } });
 }
 
 function replyEmpty() {
   return new Response('', { status: 200 });
+}
+
+async function finishReply(context, env, msgId, xml, logFields) {
+  await saveCachedReply(env, msgId, xml);
+  deferLog(context, env, 'post', logFields);
+  return xmlResponse(xml);
 }
 
 export async function onRequestGet(context) {
@@ -136,10 +187,18 @@ export async function onRequestPost(context) {
   const from = getXmlTag(xml, 'FromUserName');
   const ghId = getXmlTag(xml, 'ToUserName');       // 公众号原始ID
   const userId = from;                              // 用户openid
+  const msgId = getXmlTag(xml, 'MsgId') || getXmlTag(xml, 'MsgID');
 
   if (!ok) {
     deferLog(context, env, 'post', { sigOk: 0, msgType, fromUser: from, body: xml, note: 'bad signature' });
     return new Response('fail', { status: 403 });
+  }
+
+  // 微信超时重试：同一 MsgId 直接返回上次回复
+  const cached = await getCachedReply(env, msgId);
+  if (cached) {
+    deferLog(context, env, 'post', { sigOk: 1, msgType, fromUser: userId, body: xml, note: 'cached reply', reply: '[缓存重放]' });
+    return xmlResponse(cached);
   }
 
   if (msgType === 'event') {
@@ -149,8 +208,8 @@ export async function onRequestPost(context) {
         '回复资源名称（如：考研英语、教资、手抄报）即可获取网盘链接；\n' +
         '全站资源搜索：https://www.weiyingjun.top/search/?ch=wechat-welcome\n' +
         '（链接可复制到浏览器打开）';
-      deferLog(context, env, 'post', { sigOk: 1, msgType, fromUser: userId, body: xml, note: 'reply welcome', reply: welcome });
-      return replyText(userId, ghId, welcome);
+      const out = textXml(userId, ghId, welcome);
+      return finishReply(context, env, msgId, out, { sigOk: 1, msgType, fromUser: userId, body: xml, note: 'reply welcome', reply: welcome });
     }
     deferLog(context, env, 'post', { sigOk: 1, msgType, fromUser: userId, body: xml, note: 'empty event=' + event });
     return replyEmpty();
@@ -162,24 +221,24 @@ export async function onRequestPost(context) {
       return replyEmpty();
     }
     const tip = '暂时只支持发送文字关键词查询资源，例如：考研英语、教资、教材帮。\n全站搜索：https://www.weiyingjun.top/search/?ch=wechat-nontext';
-    deferLog(context, env, 'post', { sigOk: 1, msgType, fromUser: userId, body: xml, note: 'reply non-text tip', reply: tip });
-    return replyText(userId, ghId, tip);
+    const out = textXml(userId, ghId, tip);
+    return finishReply(context, env, msgId, out, { sigOk: 1, msgType, fromUser: userId, body: xml, note: 'reply non-text tip', reply: tip });
   }
 
   const content = (getXmlTag(xml, 'Content') || '').trim();
 
   if (!env.RESOURCES_DB) {
     const busy = '系统繁忙，请稍后再试';
-    deferLog(context, env, 'post', { sigOk: 1, msgType, fromUser: userId, body: xml, note: 'no db binding', reply: busy });
-    return replyText(userId, ghId, busy);
+    const out = textXml(userId, ghId, busy);
+    return finishReply(context, env, msgId, out, { sigOk: 1, msgType, fromUser: userId, body: xml, note: 'no db binding', reply: busy });
   }
 
   const q = content.replace(/[<>]/g, '').trim().slice(0, 60);
   const terms = q.split(/[\s,，、]+/).map(function (t) { return t.trim(); }).filter(Boolean).slice(0, 6);
   if (!q || terms.length === 0) {
     const ask = '请输入要查找的资源名称，例如：考研英语、教资、教材帮。\n全站搜索：https://www.weiyingjun.top/search/?ch=wechat-empty';
-    deferLog(context, env, 'post', { sigOk: 1, msgType, fromUser: userId, body: xml, note: 'reply empty q', reply: ask });
-    return replyText(userId, ghId, ask);
+    const out = textXml(userId, ghId, ask);
+    return finishReply(context, env, msgId, out, { sigOk: 1, msgType, fromUser: userId, body: xml, note: 'reply empty q', reply: ask });
   }
 
   const searchUrl = 'https://www.weiyingjun.top/search/?q=' + encodeURIComponent(q) + '&ch=wechat-kw';
@@ -200,7 +259,7 @@ export async function onRequestPost(context) {
       "view_count DESC, created_at DESC";
     const rs = await env.RESOURCES_DB.prepare(
       'SELECT title, link, type FROM resources WHERE ' + conditions.join(' AND ') +
-      ' ORDER BY ' + orderBy + ' LIMIT 4'
+      ' ORDER BY ' + orderBy + ' LIMIT 8'
     ).bind(...params, q, whole + '%', '%' + whole + '%', '%' + whole + '%').all();
     const list = rs.results || [];
 
@@ -230,28 +289,35 @@ export async function onRequestPost(context) {
       } catch (e) {}
       let miss = '没有找到「' + q + '」相关资源。\n去搜索站：' + searchUrl + '\n也可以加QQ求资源群 389630567，进群 @机器人 说资源名，帮你找！';
       if (suggestions.length) miss += '\n\n你可能想找：' + suggestions.join('；');
-      deferLog(context, env, 'post', { sigOk: 1, msgType, fromUser: userId, body: xml, note: 'reply text miss', reply: miss });
-      return replyText(userId, ghId, miss);
+      const out = textXml(userId, ghId, miss);
+      return finishReply(context, env, msgId, out, { sigOk: 1, msgType, fromUser: userId, body: xml, note: 'reply text miss', reply: miss });
     }
 
-    // 回复文本消息时微信只允许1条图文，且 PicUrl 必填
-    const top = list[0];
+    // 图文消息最多 8 条：第一条带完整列表入口，其余为相关资源
     const more = list.slice(1).map(function (r) { return r.title; }).join('；');
-    const desc = (more ? '更多：' + more + '｜' : '') + '完整列表 ' + searchUrl;
-    deferLog(context, env, 'post', {
-      sigOk: 1, msgType, fromUser: userId, body: xml,
-      note: 'reply news=1 hits=' + list.length,
-      reply: '[图文卡片] ' + top.title + ' -> ' + top.link
+    const items = list.map(function (r, idx) {
+      let desc;
+      if (idx === 0) {
+        desc = (more ? '更多：' + more + '｜' : '') + '完整列表 ' + searchUrl;
+      } else {
+        desc = '相关资源：' + (r.type || '资源') + '，点击查看';
+      }
+      return {
+        title: r.title,
+        description: String(desc).slice(0, 500),
+        picUrl: 'https://www.weiyingjun.top/static/logo.png',
+        url: r.link
+      };
     });
-    return replyNews(userId, ghId, {
-      title: top.title,
-      description: desc.slice(0, 500),
-      picUrl: 'https://www.weiyingjun.top/static/logo.png',
-      url: top.link
+    const out = newsXml(userId, ghId, items);
+    return finishReply(context, env, msgId, out, {
+      sigOk: 1, msgType, fromUser: userId, body: xml,
+      note: 'reply news=' + items.length + ' hits=' + list.length,
+      reply: '[图文卡片 x' + items.length + '] ' + list[0].title + ' -> ' + list[0].link
     });
   } catch (err) {
     const fail = '查询失败，请稍后再试';
-    deferLog(context, env, 'post', { sigOk: 1, msgType, fromUser: userId, body: xml, note: 'query error: ' + (err && err.message), reply: fail });
-    return replyText(userId, ghId, fail);
+    const out = textXml(userId, ghId, fail);
+    return finishReply(context, env, msgId, out, { sigOk: 1, msgType, fromUser: userId, body: xml, note: 'query error: ' + (err && err.message), reply: fail });
   }
 }

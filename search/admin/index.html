@@ -85,6 +85,20 @@ body{font-family:"Microsoft YaHei",-apple-system,Arial,sans-serif;background:#f5
 .btn-soft{background:#eff6ff;color:#2563eb}
 .mini-input{padding:6px 8px;border:1px solid #e2e8f0;border-radius:6px;font-size:12px;flex:1;min-width:180px;outline:none}
 .mini-input:focus{border-color:#2563eb}
+.filter-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 14px;margin-bottom:14px;background:#fff;border:1px solid #e2e8f0;border-radius:10px;font-size:13px}
+.filter-bar input,.filter-bar select{padding:7px 10px;border:1px solid #e2e8f0;border-radius:7px;font-size:13px;outline:none;background:#fff}
+.filter-bar input{flex:1;min-width:180px;max-width:280px}
+.filter-bar input:focus,.filter-bar select:focus{border-color:#2563eb}
+.pager-bar{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:16px;padding:10px 0;font-size:13px;color:#64748b}
+.edit-mask{position:fixed;inset:0;z-index:2000;display:none;align-items:center;justify-content:center;padding:20px;background:rgba(15,23,42,.5)}
+.edit-mask.show{display:flex}
+.edit-modal{width:100%;max-width:520px;background:#fff;border-radius:14px;padding:20px;box-shadow:0 20px 50px rgba(0,0,0,.25)}
+.edit-modal h3{font-size:16px;color:#1f2d3d;margin-bottom:14px}
+.edit-field{margin-bottom:12px}
+.edit-field label{display:block;font-size:12px;color:#64748b;margin-bottom:5px}
+.edit-field input{width:100%;padding:9px 10px;border:1px solid #e2e8f0;border-radius:7px;font-size:13px;outline:none}
+.edit-field input:focus{border-color:#2563eb}
+.edit-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
 .dead-card{background:#fff;border-radius:12px;padding:16px;margin-bottom:12px;box-shadow:0 2px 8px rgba(0,0,0,.04)}
 .dead-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
 .dead-title{font-size:15px;color:#1f2d3d;font-weight:500;word-break:break-word}
@@ -127,6 +141,7 @@ body{font-family:"Microsoft YaHei",-apple-system,Arial,sans-serif;background:#f5
       <input id="wecomWebhook" type="password" placeholder="粘贴企业微信机器人 Webhook（留空不修改）" autocomplete="off">
       <button class="btn btn-primary" onclick="saveWecom()">保存</button>
       <button class="btn btn-soft" onclick="testWecom()">发送测试</button>
+      <button class="btn btn-soft" onclick="sendSummary()">发送每日汇总</button>
       <button class="btn btn-approve" id="checkLinksBtn" onclick="checkLinks()">检测失效链接</button>
       <span id="checkProgress" style="font-size:12px;color:#64748b"></span>
     </div>
@@ -158,7 +173,28 @@ body{font-family:"Microsoft YaHei",-apple-system,Arial,sans-serif;background:#f5
       <button class="btn btn-delete" onclick="batchDelete()">批量删除</button>
       <button style="background:#f1f5f9;color:#64748b" onclick="clearSelection()">取消</button>
     </div>
+    <div class="filter-bar" id="filterBar" style="display:none">
+      <input id="filterQ" placeholder="搜索标题 / 链接 / ID" onkeydown="if(event.key==='Enter')applyListFilter()">
+      <select id="filterType" onchange="applyListFilter()"><option value="">全部分类</option></select>
+      <button class="btn btn-primary" onclick="applyListFilter()">搜索</button>
+      <button class="btn" style="background:#f1f5f9;color:#64748b" onclick="resetListFilter()">重置</button>
+      <span id="listSummary" style="font-size:12px;color:#94a3b8;margin-left:auto"></span>
+    </div>
     <div id="list"></div>
+  </div>
+</div>
+
+<div class="edit-mask" id="editModal" onclick="if(event.target===this)closeEdit()">
+  <div class="edit-modal">
+    <h3>编辑资源 #<span id="editId"></span></h3>
+    <div class="edit-field"><label>标题</label><input id="editTitle" maxlength="200"></div>
+    <div class="edit-field"><label>分类</label><input id="editType" maxlength="20"></div>
+    <div class="edit-field"><label>关键词（逗号分隔）</label><input id="editKeywords" maxlength="500"></div>
+    <div class="edit-field"><label>链接</label><input id="editLink" maxlength="1000"></div>
+    <div class="edit-actions">
+      <button class="btn" style="background:#f1f5f9;color:#64748b" onclick="closeEdit()">取消</button>
+      <button class="btn btn-primary" onclick="saveEdit()">保存</button>
+    </div>
   </div>
 </div>
 
@@ -184,6 +220,8 @@ function doLogin() {
   localStorage.setItem(TOKEN_KEY, t);
   document.getElementById('loginView').style.display = 'none';
   document.getElementById('mainView').style.display = '';
+  showFilterBar(true);
+  loadResourceTypeOptions();
   loadResourceStatus();
   loadList('pending');
 }
@@ -239,17 +277,27 @@ function testWecom() {
   }).catch(function() { toast('网络错误'); });
 }
 
+function sendSummary() {
+  fetch('/api/resources/admin', {
+    method: 'POST',
+    headers: { 'Authorization': 'Bearer ' + adminToken, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'send_dead_summary' })
+  }).then(function(r) { return r.json(); }).then(function(d) {
+    toast(d.success ? (d.message || '巡检汇总已发送') : (d.error || '发送失败'));
+  }).catch(function() { toast('网络错误'); });
+}
+
 async function checkLinks() {
   var btn = document.getElementById('checkLinksBtn');
   var prog = document.getElementById('checkProgress');
   if (btn.disabled) return;
   if (!confirm('将依次检测当前所有已上架资源的链接有效性，连续 2 次失效会自动下架并通过企业微信提醒。是否开始？')) return;
   btn.disabled = true;
-  var cursor = 0, total = 0, dead = 0, errors = 0, skipped = 0, hasMore = true, rounds = 0;
+  var cursor = 0, total = 0, found = 0, dead = 0, errors = 0, skipped = 0, hasMore = true, rounds = 0;
   try {
     while (hasMore && rounds < 300) {
       rounds++;
-      prog.textContent = '检测中：已检测 ' + total + ' 条，新下架 ' + dead + ' 条...';
+      prog.textContent = '检测中：已检测 ' + total + ' 条，发现疑似/失效 ' + found + ' 条，新下架 ' + dead + ' 条...';
       var d = null, lastErr = null;
       for (var attempt = 1; attempt <= 3; attempt++) {
         try {
@@ -269,14 +317,15 @@ async function checkLinks() {
       }
       if (!d) throw lastErr || new Error('检测失败');
       total += d.checked || 0;
+      found += d.deadFound || 0;
       dead += (d.newlyDead || []).length;
       errors += d.errors || 0;
       skipped += d.skipped || 0;
       cursor = d.lastId || cursor;
       hasMore = !!d.hasMore;
     }
-    prog.textContent = '检测完成：共 ' + total + ' 条，新下架失效 ' + dead + ' 条，检测异常 ' + errors + ' 条' + (skipped ? '，跳过非夸克 ' + skipped + ' 条' : '');
-    toast('检测完成：新下架失效 ' + dead + ' 条');
+    prog.textContent = '检测完成：共 ' + total + ' 条，发现疑似/失效 ' + found + ' 条，新下架 ' + dead + ' 条，检测异常 ' + errors + ' 条' + (skipped ? '，跳过非夸克 ' + skipped + ' 条' : '');
+    toast('检测完成：发现失效/疑似 ' + found + ' 条，新下架 ' + dead + ' 条');
     loadCounts();
     if (currentStatus === 'dead') loadDeadList();
     else if (currentStatus === 'approved' || currentStatus === 'pending' || currentStatus === 'rejected') loadList(currentStatus);
@@ -311,6 +360,49 @@ function toggleResourceStatus() {
 
 var currentStatus = 'pending';
 var resourceStatusAvailable = false;
+var listPage = 1;
+var listQ = '';
+var listType = '';
+var resourceTypeOptionsLoaded = false;
+var currentItemsMap = {};
+
+function loadResourceTypeOptions() {
+  if (resourceTypeOptionsLoaded) return;
+  resourceTypeOptionsLoaded = true;
+  fetch('/api/resources/admin?list=resource_types', {
+    headers: { 'Authorization': 'Bearer ' + adminToken }
+  }).then(function(r) { return r.json(); }).then(function(d) {
+    if (!d.success) return;
+    var sel = document.getElementById('filterType');
+    var cur = sel.value;
+    sel.innerHTML = '<option value="">全部分类</option>' + (d.results || []).map(function(t) {
+      return '<option value="' + esc(t) + '">' + esc(t) + '</option>';
+    }).join('');
+    sel.value = cur;
+  }).catch(function() {});
+}
+
+function showFilterBar(show) {
+  var bar = document.getElementById('filterBar');
+  if (bar) bar.style.display = show ? 'flex' : 'none';
+}
+
+function applyListFilter() {
+  if (!['pending', 'approved', 'rejected'].includes(currentStatus)) return;
+  listQ = (document.getElementById('filterQ').value || '').trim();
+  listType = document.getElementById('filterType').value || '';
+  listPage = 1;
+  loadList(currentStatus);
+}
+
+function resetListFilter() {
+  document.getElementById('filterQ').value = '';
+  document.getElementById('filterType').value = '';
+  listQ = '';
+  listType = '';
+  listPage = 1;
+  if (['pending', 'approved', 'rejected'].includes(currentStatus)) loadList(currentStatus);
+}
 
 function switchTab(el) {
   document.querySelectorAll('.tab').forEach(function(t) { t.classList.remove('active'); });
@@ -320,20 +412,30 @@ function switchTab(el) {
   updateBatchBar();
   if (currentStatus === 'types') {
     document.getElementById('batchBar').classList.remove('show');
+    showFilterBar(false);
     document.getElementById('list').style.display = 'none';
     document.getElementById('typesView').style.display = '';
     loadTypes();
   } else if (currentStatus === 'duplicates') {
     document.getElementById('batchBar').classList.remove('show');
+    showFilterBar(false);
     document.getElementById('typesView').style.display = 'none';
     document.getElementById('list').style.display = '';
     loadDuplicates();
   } else if (currentStatus === 'dead') {
     document.getElementById('batchBar').classList.remove('show');
+    showFilterBar(false);
     document.getElementById('typesView').style.display = 'none';
     document.getElementById('list').style.display = '';
     loadDeadList();
   } else {
+    listPage = 1;
+    listQ = '';
+    listType = '';
+    document.getElementById('filterQ').value = '';
+    document.getElementById('filterType').value = '';
+    showFilterBar(true);
+    loadResourceTypeOptions();
     document.getElementById('typesView').style.display = 'none';
     document.getElementById('list').style.display = '';
     loadList(currentStatus);
@@ -353,48 +455,134 @@ function loadCounts() {
   });
 }
 
+function goListPage(p) {
+  listPage = p;
+  loadList(currentStatus);
+  window.scrollTo(0, 0);
+}
+
 function loadList(status) {
   var listEl = document.getElementById('list');
   listEl.innerHTML = '<div class="loading">加载中...</div>';
   loadCounts();
 
-  fetch('/api/resources/admin?status=' + status, {
+  var params = 'status=' + encodeURIComponent(status) + '&page=' + listPage + '&limit=20';
+  if (listQ) params += '&q=' + encodeURIComponent(listQ);
+  if (listType) params += '&type=' + encodeURIComponent(listType);
+
+  fetch('/api/resources/admin?' + params, {
     headers: { 'Authorization': 'Bearer ' + adminToken }
   }).then(function(r) { return r.json(); }).then(function(data) {
     if (!data.success) {
-      listEl.innerHTML = '<div class="empty">' + (data.error || '加载失败') + '</div>';
+      listEl.innerHTML = '<div class="empty">' + esc(data.error || '加载失败') + '</div>';
       return;
     }
     var items = data.results || [];
+    currentItemsMap = {};
+    items.forEach(function(item) { currentItemsMap[item.id] = item; });
+    var summary = document.getElementById('listSummary');
+    if (summary) summary.textContent = '共 ' + (data.total || 0) + ' 条';
 
     if (items.length === 0) {
-      listEl.innerHTML = '<div class="empty">暂无' + statusLabel(status) + '的资源</div>';
+      listEl.innerHTML = '<div class="empty">' + ((listQ || listType) ? '没有符合条件的资源' : ('暂无' + statusLabel(status) + '的资源')) + '</div>';
       return;
     }
 
-    listEl.innerHTML = items.map(function(item) {
+    var html = items.map(function(item) {
       var date = item.created_at ? item.created_at.substring(0, 16).replace('T', ' ') : '';
       var checked = selectedIds.has(item.id) ? 'checked' : '';
+      var isActive = Number(item.is_active) === 1;
+      var badges = '<span class="status-badge status-' + item.status + '">' + statusLabel(item.status) + '</span>';
+      if (item.status === 'approved' && !isActive) badges += ' <span class="status-badge status-off">已下架</span>';
+      if (item.link_status && item.link_status !== 'ok' && item.link_status !== 'ignored') {
+        badges += ' <span class="status-badge status-pending">' + (item.link_status === 'dead' ? '链接已失效' : '链接疑似失效') + '</span>';
+      }
       return '<div class="card" id="card-' + item.id + '">' +
         '<div class="card-check"><input type="checkbox" data-id="' + item.id + '" ' + checked + ' onchange="toggleSelect(' + item.id + ',this)"></div>' +
         '<div class="card-body">' +
           '<div class="card-header">' +
             '<span class="card-title">' + esc(item.title) + '</span>' +
-            '<span class="status-badge status-' + item.status + '">' + statusLabel(item.status) + '</span>' +
+            '<span>' + badges + '</span>' +
           '</div>' +
-          '<div class="card-meta">类型: ' + esc(item.type || '-') + (item.player_count ? ' · ' + esc(item.player_count) + '人本' : '') + (item.genre ? ' · ' + esc(item.genre) : '') + ' · 提交者: ' + esc(item.submitted_by || '-') + ' · ' + date + '</div>' +
-          '<a class="card-link" href="' + esc(item.link) + '" target="_blank">' + esc(item.link) + '</a>' +
+          '<div class="card-meta">#' + item.id + ' · 类型: ' + esc(item.type || '-') + (item.player_count ? ' · ' + esc(item.player_count) + '人本' : '') + (item.genre ? ' · ' + esc(item.genre) : '') + ' · 提交者: ' + esc(item.submitted_by || '-') + ' · ' + date + (item.view_count ? ' · ' + item.view_count + '次查看' : '') + '</div>' +
+          '<a class="card-link" href="' + esc(item.link) + '" target="_blank" rel="noopener">' + esc(item.link) + '</a>' +
           '<div class="card-actions">' +
             (status !== 'approved' ? '<button class="btn btn-approve" onclick="updateStatus(' + item.id + ',\'approved\')">✓ 通过</button>' : '') +
             (status !== 'rejected' ? '<button class="btn btn-reject" onclick="updateStatus(' + item.id + ',\'rejected\')">✗ 拒绝</button>' : '') +
+            (status === 'approved' && isActive ? '<button class="btn" style="background:#f1f5f9;color:#64748b" onclick="toggleResourceActive(' + item.id + ',false)">下架</button>' : '') +
+            (status === 'approved' && !isActive ? '<button class="btn btn-approve" onclick="toggleResourceActive(' + item.id + ',true)">恢复上架</button>' : '') +
+            '<button class="btn btn-soft" onclick="openEdit(' + item.id + ')">编辑</button>' +
             '<button class="btn btn-delete" onclick="deleteItem(' + item.id + ')">删除</button>' +
           '</div>' +
         '</div>' +
       '</div>';
     }).join('');
+
+    if (data.totalPages > 1) {
+      html += '<div class="pager-bar">' +
+        (data.page > 1 ? '<button class="btn" style="background:#eff6ff;color:#2563eb" onclick="goListPage(' + (data.page - 1) + ')">上一页</button>' : '') +
+        '<span>第 ' + data.page + ' / ' + data.totalPages + ' 页</span>' +
+        (data.page < data.totalPages ? '<button class="btn" style="background:#eff6ff;color:#2563eb" onclick="goListPage(' + (data.page + 1) + ')">下一页</button>' : '') +
+      '</div>';
+    }
+    listEl.innerHTML = html;
   }).catch(function(e) {
     listEl.innerHTML = '<div class="empty">网络错误: ' + esc(e.message) + '</div>';
   });
+}
+
+function toggleResourceActive(id, active) {
+  if (!confirm(active ? '确定恢复该资源上架？' : '确定下架该资源？')) return;
+  fetch('/api/resources/admin', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + adminToken },
+    body: JSON.stringify({ action: 'set_resources_active', ids: [id], active: active })
+  }).then(function(r) { return r.json(); }).then(function(d) {
+    if (!d.success) { toast(d.error || '操作失败'); return; }
+    toast(d.message || '已更新');
+    loadList(currentStatus);
+    loadCounts();
+  }).catch(function() { toast('网络错误'); });
+}
+
+function openEdit(id) {
+  var item = currentItemsMap[id];
+  if (!item) return;
+  document.getElementById('editId').textContent = item.id;
+  document.getElementById('editTitle').value = item.title || '';
+  document.getElementById('editType').value = item.type || '';
+  document.getElementById('editKeywords').value = item.keywords || '';
+  document.getElementById('editLink').value = item.link || '';
+  document.getElementById('editModal').classList.add('show');
+}
+
+function closeEdit() {
+  document.getElementById('editModal').classList.remove('show');
+}
+
+function saveEdit() {
+  var id = parseInt(document.getElementById('editId').textContent, 10);
+  var payload = {
+    action: 'update_resource',
+    id: id,
+    title: document.getElementById('editTitle').value.trim(),
+    type: document.getElementById('editType').value.trim(),
+    keywords: document.getElementById('editKeywords').value.trim(),
+    link: document.getElementById('editLink').value.trim()
+  };
+  if (!payload.title) { toast('标题不能为空'); return; }
+  if (!/^https?:\/\//i.test(payload.link)) { toast('链接需以 http:// 或 https:// 开头'); return; }
+  fetch('/api/resources/admin', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + adminToken },
+    body: JSON.stringify(payload)
+  }).then(function(r) { return r.json(); }).then(function(d) {
+    if (!d.success) { toast(d.error || '保存失败'); return; }
+    toast(d.message || '资源已更新');
+    closeEdit();
+    loadList(currentStatus);
+    loadCounts();
+  }).catch(function() { toast('网络错误'); });
 }
 
 function fmtTime(s) {
@@ -436,6 +624,7 @@ function loadDeadList() {
           '<div class="dead-actions">' +
             '<input class="mini-input" id="replace-' + item.id + '" placeholder="粘贴新的有效链接（https://...）">' +
             '<button class="btn btn-approve" onclick="replaceLink(' + item.id + ')">替换并恢复</button>' +
+            '<button class="btn btn-soft" onclick="recheckLink(' + item.id + ')">重新检测</button>' +
             '<button class="btn btn-soft" onclick="ignoreLink(' + item.id + ')">忽略</button>' +
             '<button class="btn btn-delete" onclick="deleteItem(' + item.id + ')">删除</button>' +
           '</div>' +
@@ -459,6 +648,19 @@ function replaceLink(id) {
     if (!data.success) { toast(data.error || '替换失败'); return; }
     toast(data.message || '链接已替换并恢复');
     loadDeadList();
+  }).catch(function() { toast('网络错误'); });
+}
+
+function recheckLink(id) {
+  fetch('/api/resources/admin', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + adminToken },
+    body: JSON.stringify({ action: 'recheck_link', id: id })
+  }).then(function(r) { return r.json(); }).then(function(data) {
+    if (!data.success) { toast(data.error || '检测失败'); return; }
+    toast(data.message || '检测完成');
+    loadDeadList();
+    loadCounts();
   }).catch(function() { toast('网络错误'); });
 }
 
@@ -901,6 +1103,8 @@ function esc(s) { if (s === null || s === undefined || s === '') return ''; retu
 if (adminToken) {
   document.getElementById('loginView').style.display = 'none';
   document.getElementById('mainView').style.display = '';
+  showFilterBar(true);
+  loadResourceTypeOptions();
   loadResourceStatus();
   loadList('pending');
 }

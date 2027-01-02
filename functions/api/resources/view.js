@@ -1,6 +1,6 @@
 // functions/api/resources/view.js
 // POST /api/resources/view - 增加资源浏览次数（共享搜索次数限制）
-import { ensureQuotaTables } from './_quota.js';
+import { ensureQuotaTables, resolveQuota, getBeijingDate, DAILY_LIMIT_UNLOGGED } from './_quota.js';
 
 let visitsReady = false;
 
@@ -54,37 +54,9 @@ export async function onRequestPost(context) {
     return Response.json({ success: false, error: '资源查询失败' }, { status: 500 });
   }
 
-  // 次数限制：未登录3次/天，登录5次/天，VIP用户自定义（北京时间UTC+8）
-  const DAILY_LIMIT_UNLOGGED = 3;
-  const DAILY_LIMIT_LOGGED = 5;
-  const VIP_LIMITS = { weiyingjun: 100 };
-  const now = new Date(Date.now() + 8 * 3600 * 1000);
-  const today = now.toISOString().split('T')[0];
-
-  // 获取用户标识
-  let identifier = '';
-  let isLogged = false;
-  let username = '';
-  const authHeader = request.headers.get('Authorization');
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    try {
-      const token = authHeader.slice(7);
-      const parts = token.split('.');
-      if (parts.length === 3) {
-        const payload = JSON.parse(atob(parts[1]));
-        if (payload.id) {
-          identifier = 'user:' + payload.id;
-          username = payload.username || '';
-          isLogged = true;
-        }
-      }
-    } catch (e) {}
-  }
-  if (!identifier) {
-    identifier = 'ip:' + (request.headers.get('CF-Connecting-IP') || request.headers.get('X-Forwarded-For') || 'unknown');
-  }
-
-  const maxLimit = isLogged ? (VIP_LIMITS[username] || DAILY_LIMIT_LOGGED) : DAILY_LIMIT_UNLOGGED;
+  // 次数限制统一由 _quota.js 配置（未登录2次/天，登录3次/天，VIP自定义）
+  const today = getBeijingDate();
+  const { identifier, isLogged, maxLimit } = resolveQuota(request);
 
   try {
     await ensureVisitsTable(env);
@@ -107,9 +79,7 @@ export async function onRequestPost(context) {
         'SELECT search_count FROM quota_daily WHERE identifier = ? AND date = ?'
       ).bind(identifier, today).first();
       const remaining = Math.max(0, maxLimit - (usedRow?.search_count || 0));
-      await env.RESOURCES_DB.prepare(
-        "UPDATE resources SET view_count = view_count + 1 WHERE id = ? AND status = 'approved' AND is_active = 1"
-      ).bind(id).run();
+      // 10 分钟内重复查看同一资源不扣次数，也不重复增加浏览量
       return Response.json({ success: true, remaining, limit: maxLimit, duplicate: true });
     }
 
@@ -151,6 +121,7 @@ export async function onRequestPost(context) {
     return Response.json({ success: true, remaining, limit: maxLimit, duplicate: false });
 
   } catch (err) {
+    console.error('[resources/view] 记录失败:', err && err.message);
     return Response.json({ success: false, error: '记录失败' });
   }
 }

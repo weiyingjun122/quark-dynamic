@@ -2,8 +2,8 @@
 // 管理员操作：审核/删除资源 + 分类配置管理 + 资源访问开关
 import { DEFAULT_TABS, invalidateTypes, ensureTypesTable } from './_types.js';
 import { getResourceStatus, setResourceStatus, getWecomWebhook, setSiteConfig } from './_config.js';
-import { ensureLinkHealthSchema, checkQuarkLink, runLinkCheckBatch, reactivateReplacedLink } from './_linkhealth.js';
-import { sendWecomMarkdown, notifyNewlyDead } from './_notify.js';
+import { ensureLinkHealthSchema, checkQuarkLink, runLinkCheckBatch, reactivateReplacedLink, recheckSingleLink } from './_linkhealth.js';
+import { sendWecomMarkdown, notifyNewlyDead, sendDeadSummary } from './_notify.js';
 import { findDuplicateGroups } from './_dedupe.js';
 
 function checkAuth(request, env) {
@@ -113,28 +113,61 @@ export async function onRequestGet(context) {
     }
   }
 
+  // 资源分类下拉选项
+  if (url.searchParams.get('list') === 'resource_types') {
+    try {
+      const rows = await env.RESOURCES_DB.prepare(
+        "SELECT DISTINCT type FROM resources WHERE type IS NOT NULL AND type != '' ORDER BY type"
+      ).all();
+      return Response.json({ success: true, results: ((rows && rows.results) || []).map(function (r) { return r.type; }) });
+    } catch (e) {
+      return Response.json({ success: false, error: '读取分类失败' });
+    }
+  }
+
   const status = url.searchParams.get('status') || 'pending';
   const limit = Math.min(parseInt(url.searchParams.get('limit') || '200'), 500);
   const page = Math.max(1, parseInt(url.searchParams.get('page') || '1'));
   const offset = (page - 1) * limit;
+  const q = (url.searchParams.get('q') || '').trim().slice(0, 80);
+  const typeFilter = (url.searchParams.get('type') || '').trim().slice(0, 30);
 
   try {
+    const conds = ['status = ?'];
+    const params = [status];
+    if (q) {
+      const like = '%' + q.replace(/[\\%_]/g, '\\$&') + '%';
+      conds.push("(title LIKE ? ESCAPE '\\' OR link LIKE ? ESCAPE '\\' OR CAST(id AS TEXT) = ?)");
+      params.push(like, like, q);
+    }
+    if (typeFilter) {
+      conds.push('type = ?');
+      params.push(typeFilter);
+    }
+    const where = conds.join(' AND ');
+
     const results = await env.RESOURCES_DB.prepare(
-        "SELECT id, title, link, type, source, status, submitted_by, email, player_count, genre, created_at FROM resources WHERE status = ? ORDER BY created_at DESC LIMIT ? OFFSET ?"
-    ).bind(status, limit, offset).all();
+      "SELECT id, title, link, type, keywords, source, status, submitted_by, email, " +
+      "player_count, genre, view_count, is_active, link_status, link_updated_at, created_at, updated_at " +
+      `FROM resources WHERE ${where} ORDER BY created_at DESC LIMIT ? OFFSET ?`
+    ).bind(...params, limit, offset).all();
 
     const countResult = await env.RESOURCES_DB.prepare(
-      "SELECT COUNT(*) as total FROM resources WHERE status = ?"
-    ).bind(status).first();
+      `SELECT COUNT(*) as total FROM resources WHERE ${where}`
+    ).bind(...params).first();
+    const total = countResult?.total || 0;
 
     return Response.json({
       success: true,
       results: results.results || [],
-      total: countResult?.total || 0,
-      page
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit)
     });
 
   } catch (err) {
+    console.error('[resources/admin] 列表查询失败:', err && err.message);
     return Response.json({ success: false, error: '查询失败' });
   }
 }
@@ -181,6 +214,16 @@ export async function onRequestPost(context) {
           "DELETE FROM resource_reports WHERE created_at < datetime('now', '-90 days')"
         ).run();
       } catch (e) {}
+      try {
+        await env.RESOURCES_DB.prepare(
+          "DELETE FROM wechat_logs WHERE created_at < datetime('now', '-90 days')"
+        ).run();
+      } catch (e) {}
+      try {
+        await env.RESOURCES_DB.prepare(
+          "DELETE FROM wechat_msg_cache WHERE created_at < datetime('now', '-3 days')"
+        ).run();
+      } catch (e) {}
       let notify = null;
       if (result.newlyDead && result.newlyDead.length > 0) {
         notify = await notifyNewlyDead(env, result.newlyDead);
@@ -189,6 +232,7 @@ export async function onRequestPost(context) {
         success: true,
         checked: result.checked,
         deadFound: result.deadFound,
+        suspectFound: result.suspectFound,
         errors: result.errors,
         skipped: result.skipped,
         newlyDead: result.newlyDead,
@@ -196,6 +240,79 @@ export async function onRequestPost(context) {
         hasMore: result.hasMore,
         notify: notify
       });
+    }
+
+    // ---- 单条重新检测 ----
+    if (action === 'recheck_link') {
+      const rid = parseInt(body.id, 10);
+      if (!Number.isFinite(rid)) return err('缺少资源ID');
+      const r = await recheckSingleLink(env, rid);
+      if (!r.success) return err(r.error || '检测失败');
+      if (r.newlyDead) {
+        r.notify = await notifyNewlyDead(env, [{ id: r.id, title: r.title, reason: r.last_error }]);
+      }
+      let msg = '链接正常';
+      if (r.link_status === 'suspect') msg = '疑似失效（' + r.fail_count + '/2），再次失败将自动下架';
+      else if (r.link_status === 'dead') msg = r.newlyDead ? '确认失效，已自动下架' : '仍然失效';
+      else if (r.link_status === 'ok') msg = '链接正常，已恢复健康状态';
+      return Response.json({
+        success: true,
+        message: msg,
+        id: r.id,
+        link_status: r.link_status,
+        fail_count: r.fail_count,
+        is_active: r.is_active,
+        last_error: r.last_error,
+        newlyDead: r.newlyDead,
+        notify: r.notify || null
+      });
+    }
+
+    // ---- 企业微信巡检每日汇总 ----
+    if (action === 'send_dead_summary') {
+      await ensureLinkHealthSchema(env);
+      const r = await sendDeadSummary(env);
+      if (!r.ok) return err(r.error || '发送失败');
+      return Response.json({ success: true, message: '巡检汇总已发送' });
+    }
+
+    // ---- 编辑资源信息 ----
+    if (action === 'update_resource') {
+      const rid = parseInt(body.id, 10);
+      if (!Number.isFinite(rid)) return err('缺少资源ID');
+      const row = await env.RESOURCES_DB.prepare(
+        "SELECT id, title, link, type, keywords FROM resources WHERE id = ?"
+      ).bind(rid).first();
+      if (!row) return err('资源不存在');
+
+      const title = String(body.title !== undefined ? body.title : row.title).trim();
+      const type = String(body.type !== undefined ? body.type : row.type).trim() || '其他';
+      const keywords = String(body.keywords !== undefined ? body.keywords : (row.keywords || '')).trim();
+      const newLink = String(body.link !== undefined ? body.link : row.link).trim();
+      if (!title || title.length > 200) return err('标题需为 1-200 个字符');
+      if (type.length > 20) return err('分类不能超过20个字符');
+      if (keywords.length > 500) return err('关键词不能超过500个字符');
+      if (!/^https?:\/\//i.test(newLink) || newLink.length > 1000) return err('链接格式错误，需以 http(s):// 开头');
+
+      const linkChanged = newLink !== String(row.link || '');
+      if (linkChanged) {
+        const check = await checkQuarkLink(newLink);
+        if (check.status === 'dead') return err('新链接检测未通过：' + (check.reason || '链接无效'));
+        await ensureLinkHealthSchema(env);
+        await env.RESOURCES_DB.prepare(
+          "UPDATE resources SET title = ?, type = ?, keywords = ?, link = ?, is_active = 1, " +
+          "link_status = 'ok', fail_count = 0, last_error = '', dead_at = '', link_report_count = 0, " +
+          "link_updated_at = datetime('now'), updated_at = datetime('now') WHERE id = ?"
+        ).bind(title, type, keywords, newLink, rid).run();
+        try {
+          await env.RESOURCES_DB.prepare('DELETE FROM resource_reports WHERE resource_id = ?').bind(rid).run();
+        } catch (e) {}
+      } else {
+        await env.RESOURCES_DB.prepare(
+          "UPDATE resources SET title = ?, type = ?, keywords = ?, updated_at = datetime('now') WHERE id = ?"
+        ).bind(title, type, keywords, rid).run();
+      }
+      return Response.json({ success: true, message: linkChanged ? '资源已更新，链接已重新启用' : '资源信息已更新' });
     }
 
     // ---- 替换失效资源链接并恢复上架 ----
@@ -521,6 +638,7 @@ export async function onRequestPost(context) {
     return Response.json({ success: false, error: '未知操作' });
 
   } catch (err) {
+    console.error('[resources/admin] 操作失败:', err && err.message);
     return Response.json({ success: false, error: '操作失败' });
   }
 }
